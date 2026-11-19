@@ -1,0 +1,21 @@
+## Handbook
+
+[Home](https://github.com/kinouzero/canabicultarr/wiki/Home)
+
+- [Accounts and access](https://github.com/kinouzero/canabicultarr/wiki/accounts)
+- [API reference](https://github.com/kinouzero/canabicultarr/wiki/api)
+- [Navigation and dashboard](https://github.com/kinouzero/canabicultarr/wiki/application-navigation)
+- [Architecture and data model](https://github.com/kinouzero/canabicultarr/wiki/architecture)
+- [Dependency security checks](https://github.com/kinouzero/canabicultarr/wiki/dependency-security)
+- [Operate an instance](https://github.com/kinouzero/canabicultarr/wiki/deployment)
+- [Files photos and attachments](https://github.com/kinouzero/canabicultarr/wiki/documents)
+- [Install Canabicultarr](https://github.com/kinouzero/canabicultarr/wiki/installation)
+- [Connect external sources](https://github.com/kinouzero/canabicultarr/wiki/integrations)
+- [Inventory and storage locations](https://github.com/kinouzero/canabicultarr/wiki/inventory)
+- [Configure the lifecycle](https://github.com/kinouzero/canabicultarr/wiki/lifecycle)
+- [Development and verification](https://github.com/kinouzero/canabicultarr/wiki/local-development)
+- [Location hierarchy](https://github.com/kinouzero/canabicultarr/wiki/locations)
+- [Hardware and measurements](https://github.com/kinouzero/canabicultarr/wiki/measurements)
+- [Alerts notifications and journal](https://github.com/kinouzero/canabicultarr/wiki/notifications)
+- [Plants and strains](https://github.com/kinouzero/canabicultarr/wiki/plants)
+- [Application settings](https://github.com/kinouzero/canabicultarr/wiki/settings)

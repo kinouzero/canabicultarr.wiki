@@ -1,0 +1,1 @@
+Documentation is maintained in the [GitHub Wiki](https://github.com/kinouzero/canabicultarr/wiki), included in the application as the `docs/` Git submodule. [Project](https://github.com/kinouzero/canabicultarr).
