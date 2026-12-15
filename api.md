@@ -17,6 +17,7 @@ Treat 401 as authentication loss, 403 as missing permission and version conflict
 | `/setup`, `/auth`, `/users`, `/access-profiles` | Bootstrap, sessions, identity and access |
 | `/sites` | Nested site, room and zone infrastructure |
 | `/strains`, `/plants` | Catalog, records, actions, history and photos |
+| `PATCH /strains/batch` | Apply shared traits to 1–100 distinct strain IDs with their current versions. Send `strains` and `changes`. A conflict rejects the entire selection. |
 | `/assets`, `/sensors`, `/measurement-types` | Hardware, assignments and channels |
 | `/measurements` and channel report/export routes | Observations and bounded history |
 | `/events` | Operational journal and revisions |
@@ -32,11 +33,27 @@ This table groups capabilities; use OpenAPI and actual route definitions for exa
 
 Samples are validated and retain source/device/channel identity plus observed and received times. Repeated and out-of-order samples must follow the ingestion endpoint's deduplication semantics; do not invent a client-side timestamp to force a reading through. See [integrations](https://github.com/kinouzero/canabicultarr/wiki/integrations) for setup.
 
+## Culture overview and planning
+
+The activity series in `/culture/overview` and the planner use the instance time zone from the server's `TZ` variable or the time zone of the computer running Desktop. Authenticated clients read the effective IANA name from `GET /instance-settings` in `data.timezone`. Calendar days run from local midnight up to, but excluding, the next local midnight. Timestamps remain UTC. A culture export keeps the zone selected when queued, even if the server configuration changes before rendering.
+
+Desktop always uses its host computer's time zone. On a server, a configured `TZ` takes precedence over the request's `timezone` for planning and culture exports. Without it, the application defaults to UTC and API clients can supply their own time zone for these requests.
+
+Send `include_calendar=1` with `from`, `range_days` and the instance `timezone` to `/culture/planning` to get the paginated list and full daily counts in one response. The optional `calendar` array uses the same cells as `/culture/planning/calendar`. Counts cover every matching page within the requested dates and access scope. Changing the page affects only the detail rows. The weekly summary combines action kinds for each day's scheduled and recorded totals.
+
+Each row's `phase` remains the plant's current stage. For recorded actions, `eventStage.id` identifies the stage immediately after the action. The optional name reflects the label captured when the event was saved. Scheduled actions have a null `eventStage`.
+
+## Private uploads
+
+The server checks access before the transfer and again before committing the document. An upload can therefore fail if the session, permissions, folder or target changes during the transfer. When two mobile attempts use the same upload ID and identical input, the server returns the saved document and removes the redundant copy.
+
 ## Long-running operations
 
 Collection and larger exports can return an accepted/queued result before work completes. Poll the operation status and distinguish ready, failed, cancelled and expired. An accepted command does not prove a provider measurement exists. Export artifacts are private, time-limited and subject to authorization at download.
 
 Keep caller retries idempotent where request keys are supported, and preserve the same key/options when retrying the same operation. A new request key means a new operation. Do not blindly retry uncertain physical device commands.
+
+When you retry plant creation with the original `request_id` and unchanged input, the API returns the same plants in their original order. If a plant in the request was deleted, the entire retry returns HTTP 409 without a new inventory movement. The server retains only the creation key for this check. Keys for records deleted before this migration cannot be recovered. Use a new request ID only for a deliberate new creation.
 
 ## Device control discovery
 
@@ -58,18 +75,18 @@ Pump dialogs use `GET /assets/{asset}/pump-context` with optional `search` (120 
 
 ### Browser Bluetooth readings
 
-Authenticated `integrations.manage` users with global location access can use these endpoints (JSON bodies, normal CSRF/session rules):
+These requests require `integrations.manage` and global location access. Use JSON bodies and the usual CSRF and session rules. All paths below start with `/api/v1/integrations/bluetooth/`.
 
-| Method | `/api/v1/` path | Body / result |
-| --- | --- | --- |
-| GET | `integrations/bluetooth/status` | Host-side enablement, adapter and latest operation ID |
-| POST | `integrations/bluetooth/discovery` | `request_id` UUID; queues server discovery, returns operation (202) |
-| GET | `integrations/bluetooth/operations/{id}` | User/session-scoped operation: pending/completed/failed, data and safe error code |
-| GET | `integrations/bluetooth/devices?page=1&per_page=20` | Paginated associations; no radio address or identity hash |
-| POST | `integrations/bluetooth/devices` | `request_id`, `discovery_id`, `candidate_id`; queues server association and initial reading (202) |
-| PATCH | `integrations/bluetooth/links/{id}` | `version`, `is_enabled`; 204 |
-| DELETE | `integrations/bluetooth/devices/{id}` | `version`; 204, history preserved |
-| POST | `integrations/bluetooth/devices/{device}/readings` | `request_id`, `version`; queues server read (202). Client readings/timestamps prohibited. |
+| Request | Body and result |
+| --- | --- |
+| **GET** `status` | Host-side enablement, adapter and latest operation ID |
+| **POST** `discovery` | `request_id` UUID; queues server discovery, returns operation (202) |
+| **GET** `operations/{id}` | User/session-scoped operation: pending/completed/failed, data and safe error code |
+| **GET** `devices?page=1&per_page=20` | Paginated associations; no radio address or identity hash |
+| **POST** `devices` | `request_id`, `discovery_id`, `candidate_id`; queues server association and initial reading (202) |
+| **PATCH** `links/{id}` | `version`, `is_enabled`; 204 |
+| **DELETE** `devices/{id}` | `version`; 204, history preserved |
+| **POST** `devices/{device}/readings` | `request_id`, `version`; queues server read (202). Client readings/timestamps prohibited. |
 
 Readings are atomic per request. Duplicate kinds are invalid. Exact same channel/time/value repeats are idempotent; conflicting values return 409 without partial writes. Percentages are 0–100, battery is integral, and temperature is −273.15–327.67 °C. Device/channel configuration conflicts return 409; invalid/stale timestamps return 422. Pairing is limited to ten requests/minute and collection to sixty/minute per authenticated client. A Bluetooth channel cannot also bind to HTTP or MQTT. These endpoints import observations; they do not authenticate the physical truth of browser-supplied sensor data and do not issue hardware commands.
 

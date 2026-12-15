@@ -1,14 +1,20 @@
 # Configure the lifecycle
 
-Open **Administration → Settings → Lifecycle** to edit the shared workflow. Stage definitions control durations, available care operations, transition actions, icons and optional destination locations. Strains can override durations without requiring a separate workflow.
+A **stage** tells you where a plant is in its history. An **action** records what happened. When a deadline passes, the app reminds you. It waits for you to confirm the action before changing stages.
+
+To record work on one plant, [open its card](https://github.com/kinouzero/canabicultarr/wiki/plants#record-maintenance-and-progression). To change the shared rules for new plants, open **Administration → Settings → Lifecycle**. To change only the timing for a particular strain, [edit that strain](https://github.com/kinouzero/canabicultarr/wiki/plants#create-a-strain).
 
 ![Lifecycle editor with ordered stages and their actions](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/lifecycle.png)
 
 ## Initial workflow
 
-These are application defaults, not mandatory operating instructions. The editor can change them.
+The table shows the default path for plants started from seed. You can change these settings in the editor.
 
-| Stage | Initial duration | Action that leaves it |
+Drag stage numbers or use the arrows to change the display order. Check the destination on each action to see which stage it opens. The first and last stages stay in place. The progress counter uses calendar days in the instance time zone and starts at day one.
+
+[Cuttings](https://github.com/kinouzero/canabicultarr/wiki/plants#cuttings-and-mother-plants) follow a separate path. They start in **Cutting**, then join the main cycle at **Growth** when you select **Start growth**. **Cutting** has no deadline by default. You can set a duration and a destination for it independently of **Growth**.
+
+| Stage | Duration | Next action |
 | --- | --- | --- |
 | Awaiting sowing | Indefinite | Start sowing |
 | Sowing | 3 days | Plant |
@@ -44,7 +50,3 @@ Timed custom-action planning produces upcoming work. It does not execute code or
 ## Automatic location changes
 
 Each stage shows its configured destination and enabled care options. When enabled, entering a stage can move a plant to that stage's configured destination. With no destination, its location stays unchanged. Review cross-site destinations and account access before enabling automatic moves.
-
-A strain’s Active/Archived tag can be clicked to archive or restore the strain when you have editing permission, including from its card, table row or details. Plant stage tags continue to describe lifecycle progress.
-
-Plant creation is blocked when the strain has a linked seed stock with no available seeds. The creation button is disabled on its card and details, and the empty-stock strain cannot be chosen for a new plant. The server checks the current accessible quantity again. Untracked seed stock and editing existing plants remain supported; creating a record does not reserve or consume seeds.

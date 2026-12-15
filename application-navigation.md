@@ -1,70 +1,131 @@
 # Navigation and dashboard
 
-The sidebar groups everyday work into Culture, Monitoring, Integrations and Administration. Your account and notification bell sit in the user area. Missing actions can indicate insufficient permission or a workflow stage that does not allow that action.
+Choose **Dashboard** or click the app title to return home. On a phone, open the menu at the top. On a computer, hover over a button or move to it with Tab to see its label.
 
-| Workspace | Contents |
-| --- | --- |
-| Dashboard | Site selection and grouped plant cards |
-| Culture | Plants, Strains, Sites, Overview |
-| Monitoring | Hardware, Measurements, Alerts, Journal |
-| Integrations | Home Assistant, Homebridge, MQTT/HTTP, Bluetooth, Diagnostics |
-| Administration | Settings, Users, Inventory, Files |
+## Find a page or record
 
-Use the right-pointing chevron beside a breadcrumb label to switch to neighboring workspaces or pages. Clicking an ancestor label still opens that level. The chevron points down while its menu is open. Menus show only destinations available to your account.
+Open **Search** from the sidebar or the bottom of the screen. On a keyboard, press **Ctrl+K** or **⌘K**. Start typing a page name. After two characters, you also get up to four matching plants, strains, and devices each. Use the arrow keys and **Enter** to open a result or **Esc** to close the search.
+
+Select a star next to a page to keep it at the top of Search and in your phone’s bottom bar. You can keep up to three. If all three slots are full, remove a star first. Your choices are saved with your account.
+
+Open **Tools** to [measure light live](https://github.com/kinouzero/canabicultarr/wiki/measurements#measure-light-live) or [inspect trichomes](https://github.com/kinouzero/canabicultarr/wiki/plants#observe-trichomes).
+
+## Move between sections
+
+On a phone, tap the current section in **Settings**, **My account**, **Hardware**, or **Inventory** to switch sections when there are more than two. The same sections appear as tabs on a wider screen. You can bookmark the selected section.
+
+In lists, open **Filters** to narrow the results. Closing the panel keeps your filters. Tap the × on a filter below the search field to remove just that filter and keep your search.
 
 ## Work from the dashboard
 
-1. Select a site using the selector; this updates the current dashboard.
-2. Click **Active plants** or **Awaiting sowing** to switch the population. Awaiting plants are excluded from active totals and hidden in the default active view.
-3. Click **Actions due** to narrow the view to plants needing attention. Use the stage, strain and sort controls to refine it; **Reset** clears filters. Population and plant filters hide rooms and zones without matching plants, even when they contain hardware. Pagination counts only matching locations.
-4. Expand a room and zone. Each zone shows up to ten plants in a horizontal gallery; follow its full-list link for the remaining records. Plants without a zone follow the grouped zones.
-5. Open a card for details, or use a direct care button. Business actions sit on the left; management controls sit on the right, with Delete last.
+1. **Choose a site.** All the cards below belong to that site.
+2. **Choose a group.** Select **Active plants** for plants you’ve started, or **Awaiting sowing** for plants you plan to start. Planned plants are hidden from the active count.
+3. **Decide what to do.** Select **Actions due** to narrow the results. A reminder stays visible until the work is no longer due. Opening the bell and marking notifications as read only clears the unread count.
+4. **Open a card.** Expand a room or zone with its chevron. Scroll sideways to see up to ten plants in a row. If there are more, **View all** appears at the end. Plants without a zone follow the zones.
+5. **Record an action.** The left side of the card holds care actions. Edit and delete are on the right. Open the card to check its full history.
 
-![Dashboard on a desktop](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard.png)
+![Dashboard showing site selection, counters and plant cards](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard.png)
 
-The plus button creates a plant without leaving the dashboard. Cards show the current stage, strain/genetics, stage age, upcoming work and selected measurements. An upcoming action is a reminder, not proof that it has been carried out.
+Use **+** to [add a plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started#3-create-one-plant). To review due work across all locations you can access, open the bell and select a plant.
+
+### Save a set of filters
+
+1. Choose a site. Set the plant group, stage, strain, due actions, and sort order you want.
+2. Select the star (**Saved views**), enter a name under **Save these filters**, and choose **Add**.
+3. Next time, open the star on the same site and select that name. Your views belong to your account.
+
+**Reset** clears the current filters and keeps your saved views. To remove a view, select its trash icon and confirm. If a stage or strain becomes unavailable, save an updated view with the new filters. Opening a shared link uses its filters and leaves your saved views intact.
+
+### Show or hide sensor readings
+
+A **channel** is one value from a device, such as temperature. Select **Channels** to hide or show one row. The eye button at the top does this for all rows, leaving plant cards visible.
+
+Choose the settings button next to **Channels** to select tiles and change **Tile order**. These choices are saved for your account and location. A chart icon opens history. A lightning icon indicates a control for a connected device.
+
+## Plan upcoming work
+
+Use the calendar button beside the site selector to switch views. For more filters, go to **Culture → Overview → Planning**. Choose a site, room, zone, period, or action type. Watering appears under today when a reminder is due.
+
+![Calendar with the watering preview open for a day in December](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/planning.png)
+
+| I want to… | What to do |
+| --- | --- |
+| Review the next few days | Choose **Week**. The seven-day summary includes planned and recorded actions. Days with activity have details below. |
+| Browse a month | Choose **Calendar**. Icons and counts show actions on each day. |
+| See which plants are involved | Hover over an icon or focus it with the keyboard. Click it to keep the preview open and copy text. Expand the list after the first five entries. |
+| Close a preview | Click the icon again or click outside the preview. |
+| See only one day | Select the date. Select it again to clear the day filter. |
+| Update a plant | Open its record from the details or select several eligible plants in the same group. |
+
+In alternating mode, watering previews show the recorded or suggested fertilizer choice when known. Past actions show the location where they were recorded.
+
+## Read the culture overview
+
+Open **Culture → Overview** and choose a site. The summary shows the current plant counts, work due, strains in use, and recorded harvest weight. Select the work due counter to open **Planning**. Open a strain, a location, or an upcoming plant directly from its name.
+
+The 7-day or 30-day choice changes the activity chart and its totals. The other panels show the current situation. Use **Customize** to choose your panels. If you hid them all, use **Show all** to bring them back.
 
 ## Apply actions to several plants
 
-Use the round selector on cards, or use the checkmark button in the header to select all eligible records in the current view. When all eligible records are selected, the button shows a cross that clears the selection. The selection toolbar offers supported batch operations such as watering, maintenance and lifecycle actions. Review the applicable plants and values in the dialog before confirming. Lifecycle choices exclude incompatible records. Each recorded action remains part of its individual plant history. The toolbar also moves plants to a chosen location, adds an equipment assignment, and deletes eligible plants after confirmation. Collections with batch actions offer selection in both layouts. Select all applies to eligible records on the current page, and switching between cards and the table retains selection. In Hardware, selected devices can be added to a location or linked to a plant while their existing assignments are retained.
+1. Select the circle on each card or use the checkmark in the header to select eligible results on the current page. You can switch between cards and a table without losing the selection.
+2. Check the count above the dashboard tiles. When all eligible records are selected, the checkmark becomes a cross that clears the selection.
+3. Choose an action such as watering, maintenance, moving plants, or linking hardware. The list depends on permissions and plant stages.
+4. Check the names and values in the dialog before confirming. A stage change can apply to only part of the selection. Each plant keeps its own history.
 
-## Dismiss feedback
+In **Monitoring → Hardware**, you can link several devices to a location or plant while keeping their previous assignments.
 
-Confirmations and standalone errors appear in a global stack in the upper-right corner, with up to four messages visible. They stay visible when a modal closes or you change pages. Success messages close after six seconds and errors after ten; hovering pauses expiry, and each message has a close control. Signing out clears the stack.
+## Print QR labels
 
-Contextual instructions, messages with retry/action buttons and field validation remain beside their controls. Dismissing feedback does not undo a saved action, acknowledge a monitoring alert or clear form validation. A failed retry can display the message again.
+Open Canabicultarr at an address you can also reach from your phone. A QR code made on `localhost` only works on that computer.
+
+1. Select the plants on the dashboard or in **Plants**, or select several records in **Strains**.
+2. Choose **Labels**. Under **Sheet format**, select A4 or US Letter. Choose 10 large labels (2 × 5) or 24 smaller labels (3 × 8) per page.
+3. Check the names and count in the preview. The arrows let you review each page.
+4. Choose **Print** to print all pages. Match the paper size, set the scale to 100%, and turn off browser headers and footers. You can also save a PDF from the print dialog.
+
+Each label links to one record. Scanning it still requires sign-in and permission to view that record.
 
 ## Edit records
 
-Longer editing dialogs group fields into tabs: general information, technical or stock settings, permissions and notes as applicable. Changing tabs preserves your draft; the shared Save button saves the complete form. Validation opens the tab containing the first invalid field and focuses it. Canceling a modified form still asks before discarding changes. Short forms stay on one view.
+- **In a dialog**, switch tabs freely. Save applies the whole form. If a field needs attention, the app opens its tab.
+- **On a settings page**, changes save after a short pause. Check for an error before leaving.
+- **After saving**, a message can stay visible when the dialog closes. Hover to pause it or close it with the cross. Closing a message leaves the saved action in place.
 
 ## Lists and shared controls
 
-Location trails on cards and record views show an icon for each site, room and zone, separated by chevrons. Follow a name to open its record. Hardware assignments also link to their plants; the full linked-plant list offers the same links. These links support browser history and opening in a new tab.
+Search updates as you type. Use the sort menu, additional filters, and page size to narrow long lists. The app remembers sorting and which sections you collapsed. Use **Reset** to clear filters. A filter can hide an entire room if no plants in it match.
 
-Boolean form options use labeled switches. Click the control or its label, or focus the switch and press Space. Changes remain in the form until you save. Disabled options cannot be changed; access-profile permissions also use switches. Multi-record and measurement-channel selections keep their checkboxes.
+On lists with batch actions, use the circles on the cards or rows to select records. The action bar shows how many you selected and how many are eligible in this view. Check this count before applying an action. Use the header button to select all eligible records in the current view or clear a full selection.
 
-Where supported, the header switches between cards and a table. Hover or focus icon-only buttons to read their action labels. Search updates as you type. Search and sort occupy the first filter row; additional filters follow it. Choose page size and navigate using the footer. Sort choices and collapsible state are remembered; use Reset when a saved filter hides expected records.
+Select a name in a location path to open that location. In a page header, choose the chevron to switch to a neighboring page. A right arrow means closed and a down arrow means open.
+
+## Missing controls
+
+- **A menu is missing.** Check **My account → Access**. Ask your administrator about both the permission and the location.
+- **A care action is missing.** Check the plant’s stage. Some stages have no watering or maintenance action. [See the stage list](https://github.com/kinouzero/canabicultarr/wiki/lifecycle#initial-workflow).
+- **A card is missing.** [Check the site and filters](https://github.com/kinouzero/canabicultarr/wiki/getting-started#where-is-my-plant).
 
 ## Mobile use
 
-The menu collapses on narrow screens. Selectors use the same styled menus on desktop and mobile, with search when available. File selection can offer the phone camera. The browser determines camera availability. Installation help explains how to add the app to a home screen. Offline support provides a basic connection fallback; recording changes, loading protected records and controlling devices require a server connection.
+[Add the app to your Home Screen](https://github.com/kinouzero/canabicultarr/wiki/installation#install-on-a-phone). A phone may offer its camera when you [add photos](https://github.com/kinouzero/canabicultarr/wiki/documents#manage-record-galleries). To work without a connection, [save an offline copy first](https://github.com/kinouzero/canabicultarr/wiki/accounts#save-sites-and-plants-for-offline-use). Device controls always need a live connection.
 
-![Dashboard with the mobile menu collapsed](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard-mobile.png)
-
-Return to the dashboard using its menu entry or the application title at the top. On longer pages, the floating arrow returns you to the top of the current page.
-
-Use **Choose tiles** beside a room or zone to select its channels and move visible tiles up or down in **Tile order**. The display order is saved to your account for that location, including after hiding and showing a channel. New channels appear at the end of a customized order.
-
-A chart icon on a channel tile opens its measurement history. A lightning icon indicates a device control.
+![Mobile dashboard with the menu closed](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard-mobile.png)
 
 ## Links to tabs
 
-The address bar follows menu tabs and subtabs. Copy it to share a view, or use browser Back and Forward to revisit it. For example:
+Copy the address bar to share the current tab with someone who has access. Use Back and Forward to retrace your steps.
 
-- `/settings/themes` opens the theme settings.
-- `/settings/connections/homebridge` opens the Homebridge connection.
-- `/settings/catalogs/event-types` opens event types.
-- `/hardware/channels` opens measurement channels.
-- `/journal/notifications` opens the notification delivery history.
-- `/inventory/storage-locations` opens storage locations.
+| Tab | Address ending |
+| --- | --- |
+| Themes | `/settings/themes` |
+| Homebridge connection | `/settings/connections/homebridge` |
+| Event types | `/settings/catalogs/event-types` |
+| Measurement channels | `/hardware/channels` |
+| Delivery history | `/journal/notifications` |
+| Storage locations | `/inventory/storage-locations` |
+
+## Browse a day in the visual journal
+
+In **Monitoring → Journal**, select the calendar button for **Visual journal**. Choose a date and optionally a site, room or zone. The date follows the instance time zone. The newest items appear first, with up to 24 items per page.
+
+Select a photo title, event, plant name or channel to open the corresponding record. Photos use the same private file access as the file library. If the day is empty, check the selected location or choose another date.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Canabicultarr API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Same-origin session API. Obtain the session and XSRF-TOKEN cookies from
     /auth/csrf before writes, then send X-XSRF-TOKEN. Initial administrator
@@ -10,6 +10,328 @@ security: []
 servers:
   - url: /api/v1
 paths:
+  /plants/{plant}/lineage:
+    get:
+      operationId: getPlantLineage
+      summary: Browse authorized plant generations
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: plant, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: depth, schema: { type: integer, minimum: 1, maximum: 5, default: 4 } }
+      responses:
+        '200':
+          description: Data contains parents and children with depth and identifiers, plus missing and partial flags. Descendants include parentId. At most 80 descendants are returned.
+  /plants/{plant}/archive-summary:
+    get:
+      operationId: getPlantArchiveSummary
+      summary: Review an archived plant
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: plant, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Stages, intervention counts, knownVolumes, liters, weightGrams and accessible stock consumption in its recorded units. Missing volumes or weights are null.
+        '404': { description: Plant unavailable or not archived }
+  /journal/visual:
+    get:
+      operationId: getVisualJournal
+      summary: Browse activity for a local calendar day
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: query, name: day, required: true, schema: { type: string, format: date } }
+        - { in: query, name: timezone, schema: { type: string }, description: IANA time zone fallback }
+        - { in: query, name: location_kind, schema: { enum: [site, room, zone] }, description: Supply with location_id }
+        - { in: query, name: location_id, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Paginated rows containing id, at, kind, target, title and detail. Kinds are photo, entry, plant and reading. Uses the instance time zone first and returns at most 24 rows per page.
+  /recycle-bin:
+    get:
+      operationId: getRecycleBin
+      summary: List recoverable records visible to the caller
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Up to 15 rows with id, kind, at and name. Kinds are folder and maintenance.
+  /recycle-bin/{id}/restore:
+    post:
+      operationId: restoreRecycleEntry
+      summary: Restore an empty folder or custom maintenance type
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Restored with the original identifier and a higher version.
+        '404': { description: Record unavailable }
+        '422': { description: Missing parent or name conflict }
+  /integrations/sources/{kind}/{source}/interruptions:
+    get:
+      operationId: getSourceInterruptions
+      summary: Read the interruption history without contacting a source
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: kind, required: true, schema: { enum: [home_assistant, homebridge, http, mqtt] } }
+        - { in: path, name: source, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Up to 12 rows with a sanitized reason, failure count, start and optional end. Requires integration access and visible historical assignments.
+  /assets/maintenance-due:
+    get:
+      operationId: getDueEquipmentMaintenance
+      summary: List accessible maintenance reminders due today or earlier
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Up to ten tasks with asset references and due dates.
+  /assets/{asset}/maintenance:
+    get:
+      operationId: getAssetMaintenance
+      summary: Read open equipment tasks
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: asset, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Up to ten rows with id, title, asset_id, asset, due_on, due, repeat_days and version.
+    post:
+      operationId: changeAssetMaintenance
+      summary: Schedule, complete, postpone or cancel a task
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - { in: path, name: asset, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { enum: [plan, complete, postpone, cancel] }
+                id: { type: string, format: uuid, description: Required for existing tasks }
+                version: { type: integer, minimum: 1, description: Required for existing tasks }
+                title: { type: string, maxLength: 120, description: Required for plan }
+                due_on: { type: string, format: date, description: Required for plan and postpone }
+                repeat_days: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+      responses:
+        '204':
+          description: Task and history updated together.
+        '403': { description: Editing this equipment is not permitted }
+        '409': { description: Duplicate open task or stale version }
+        '422': { description: Invalid fields or postponement date }
+  /assets/{asset}/maintenance/history:
+    get:
+      operationId: getAssetMaintenanceHistory
+      summary: Read the maintenance history
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: asset, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+      responses:
+        '200':
+          description: Up to ten rows with id, title, action, at and the resulting due_on.
+  /sites/{site}/exports:
+    get:
+      operationId: getSiteExport
+      summary: Find the latest unexpired site export for the current user
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: site, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Data contains current with id and status or null. Status is queued, processing, ready or failed.
+    post:
+      operationId: requestSiteExport
+      summary: Queue a private site export for a site manager
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - { in: path, name: site, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202':
+          description: Data contains the new or pending export id. Downloads expire one hour after the request.
+        '403': { description: Site management permission required }
+        '429': { description: Too many active exports }
+        '503': { description: Background queue unavailable }
+  /sites/{site}/exports/{id}:
+    get:
+      operationId: downloadSiteExport
+      summary: Download a private site archive with a fresh access check
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: site, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: ZIP containing a manifest, JSON Lines records and authorized files.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '403': { description: Access changed }
+        '404': { description: Unavailable or expired export }
+        '409': { description: Export is not ready }
+        '410': { description: Archive no longer available }
+  /culture/planning:
+    get:
+      operationId: getCulturePlanning
+      summary: List due watering and lifecycle work in accessible locations
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, enum: [1, 7, 14, 30], default: 7 }
+        - in: query
+          name: kind
+          schema: { type: string, enum: [all, lifecycle, watering, maintenance], default: all }
+        - in: query
+          name: location_kind
+          description: Supply with location_id to include the location and its descendants.
+          schema: { type: string, enum: [site, room, zone] }
+        - in: query
+          name: location_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: from
+          description: Local start date for the week or a selected calendar day. When supplied, recorded actions are included.
+          schema: { type: string, format: date }
+        - in: query
+          name: range_days
+          schema: { type: integer, minimum: 1, maximum: 42 }
+        - in: query
+          name: timezone
+          description: The configured instance time zone takes precedence. Defaults to UTC if neither is supplied.
+          schema: { type: string, example: Europe/Paris }
+        - in: query
+          name: include_calendar
+          description: Set to 1 with from and range_days to include counts for the full filtered range, grouped by local date, kind and completion status.
+          schema: { type: integer, enum: [0, 1], default: 0 }
+        - in: query
+          name: completed
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 1000000 }
+        - in: query
+          name: per_page
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          description: Chronological data rows (id, name, phase, eventStage, kind, dueAt, location, eventId, eventKind, canManage, action, withProducts), pagination meta, and asOf. The phase field is current. For recorded actions eventStage contains the resulting stage ID and its saved name when available. Otherwise eventStage is null. When requested, calendar contains day, kind, completed and count cells for all matching pages. In alternating mode, withProducts gives the recorded or recommended fertilizer choice for watering rows when known. Otherwise it is null. Watering is evaluated as of the request time.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /culture/planning/calendar:
+    get:
+      operationId: getCultureCalendar
+      summary: Count scheduled and recorded work by local date and action kind
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: from
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: range_days
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 42 }
+        - in: query
+          name: timezone
+          description: The configured instance time zone takes precedence. Defaults to UTC if neither is supplied.
+          schema: { type: string, example: Europe/Paris }
+        - in: query
+          name: kind
+          schema: { type: string, enum: [all, lifecycle, watering, maintenance], default: all }
+        - in: query
+          name: location_kind
+          schema: { type: string, enum: [site, room, zone] }
+        - in: query
+          name: location_id
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Data rows with day, kind, completed, and count. Use the planner endpoint for paginated details of a day.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /assets/schedules:
+    get:
+      operationId: listEquipmentSchedules
+      summary: List configured daily equipment schedules and recorded outcomes
+      description: This scoped read uses stored data and never sends provider commands.
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [active, maintenance, retired] }
+        - in: query
+          name: search
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1 }
+        - in: query
+          name: per_page
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          description: Paginated equipment schedules with locations, provider, local times, timezone, next planned action, and last recorded automatic command.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /inventory/analysis:
+    get:
+      operationId: getInventoryAnalysis
+      summary: Review recorded consumption and low-stock items
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, enum: [7, 30, 90], default: 30 }
+      responses:
+        '200':
+          description: Data includes days, asOf, restricted, the top ten items per unit by recorded stock issues, and up to ten low-stock items. Consumption rows include average daily usage and estimated remaining days when consumption spans at least two days. Global thresholds and counts require unrestricted storage access.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
   "/integrations/bluetooth/status":
     get:
       operationId: bluetoothStatus
@@ -582,7 +904,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
       responses:
         '200':
-          description: data contains plant measurement-shaped readings; meta contains current_page, per_page (20), and total.
+          description: Each reading may include trend, an array of 2 to 12 numeric readings from the last 24 hours in chronological order for the same assignment and unit, or null. Pagination includes current_page, per_page (20), and total.
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -592,6 +914,63 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
         '429':
+          $ref: '#/components/responses/Error'
+  /assets/{asset}/activate:
+    post:
+      operationId: activatePump
+      summary: Start a configured pump with an optional watering association
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_id]
+              properties:
+                request_id: { type: string, format: uuid }
+                plant_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: Optional for Home Assistant. If supplied, the plant must be linked, editable and eligible for watering.
+      responses:
+        '200':
+          description: The pump activation. A request ID can be replayed without starting the pump twice. This does not log a watering.
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+  /assets/{asset}/pump-stop:
+    post:
+      operationId: stopHomeAssistantPump
+      summary: Stop a controllable Home Assistant pump even when started outside the app
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The pump is off. Requires hardware editing rights and an output that supports stopping.
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '502':
           $ref: '#/components/responses/Error'
   /assets/{asset}/pump-status:
     get:
@@ -606,7 +985,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: data contains mode, seconds, running and stoppable; requires hardware editing rights. No provider I/O is performed.
+          description: The response includes mode, seconds, running, stoppable, canRunWithoutPlant and canStopDirectly. Requires hardware editing rights. No provider I/O is performed.
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -628,7 +1007,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100 }
         - in: query
           name: status
-          description: Active cards by default. Both active and planned summary counts ignore this status selection.
+          description: Active cards exclude planned, maturing, and archived plants. Use status=all and phase=maturation to show maturing plants. Both active and planned summary counts ignore this status selection.
           schema:
             type: string
             enum: [active, planned, all]
@@ -714,7 +1093,7 @@ paths:
             default: name_asc
       responses:
         '200':
-          description: Twenty minimal cards with location, strain, phase progress and private photoUrl (own primary image, otherwise newest authorized strain-gallery image); site identity, filtered/scoped plants/planned/due/strains totals (plants counts started, nonarchived records; planned counts awaiting sowing) and filterOptions.strains (id/name) from all visible started and planned plants in the site, independent of filters and pagination. Status defaults to active and affects cards, not the two status totals. Grouped responses include independent groups pagination metadata and up to twenty cards per group. Cards include measurements with the latest authorized linked-channel values, timestamps and stale/paused indicators (see docs/plants.md), canManage for current write permission and watering status, last visible actual date/product choice, nextWithProducts, flushStartsAt and retained flushDays. Archived plants excluded. Due includes lifecycle deadlines (including curing) or watering.need.needed, counts each plant once, and excludes planned/maturation plants. Watering needs use authoritative fresh linked plant-moisture percentages or the inherited location delay; see docs/watering.md. Current session, no-store, 60/minute.
+          description: Twenty minimal cards with location, strain, phase progress and private photoUrl (own primary image, otherwise newest authorized strain-gallery image); site identity, filtered/scoped plants/planned/due/strains totals (plants excludes planned, maturing, and archived records; planned counts awaiting sowing) and filterOptions.strains (id/name) from all visible started and planned plants in the site, independent of filters and pagination. Status defaults to active and affects cards, not the two status totals. Grouped responses include independent groups pagination metadata and up to twenty cards per group. Cards include measurements with the latest authorized linked-channel values, optional trend (see dashboard-tiles), timestamps and stale/paused indicators (see docs/plants.md), canManage for current write permission and watering status, last visible actual date/product choice, nextWithProducts, showFertilizerHint (true only in Alternate mode), flushStartsAt and retained flushDays. Archived plants excluded. Due includes lifecycle deadlines (including curing) or watering.need.needed, counts each plant once, and excludes planned/maturation plants. Watering needs use authoritative fresh linked plant-moisture percentages or the inherited location delay; see docs/watering.md. Current session, no-store, 60/minute.
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -753,6 +1132,15 @@ paths:
         - sessionCookie: []
       parameters:
         - in: query
+          name: is_triploid
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
+          name: is_f1
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
+          name: seed_type
+          schema: { type: string, enum: [feminized, regular, auto] }
+        - in: query
           name: location_type
           description: Exact assignment level; requires location_id. Room and site filters exclude descendant locations.
           schema: { type: string, enum: [site, room, zone] }
@@ -784,7 +1172,7 @@ paths:
             type: string
         - in: query
           name: status
-          description: Active excludes planned and archived plants. Planned has its own status; all includes every phase.
+          description: Active excludes planned, maturing, and archived plants. Planned has its own status; all includes every phase.
           schema:
             type: string
             enum: [active, planned, archived, all]
@@ -810,7 +1198,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createPlant
-      summary: Create one individual plant
+      summary: Create one plant or a batch of plants with shared settings
       security:
         - sessionCookie: []
           csrfToken: []
@@ -824,7 +1212,7 @@ paths:
                 - required: [request_id, strain_id, location]
       responses:
         '201':
-          description: Administrator or plants.manage write with fresh actor and version checks; 30/minute. No provider commands.
+          description: A plant in data for a single creation, or an array in data when batch_size is provided. Batch creation and any linked seed issues commit together. Requires plants.manage. Rate limited to 30 requests per minute.
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -848,7 +1236,7 @@ paths:
         - sessionCookie: []
       responses:
         '200':
-          description: Active account read with current session and no-store. Geographic access applies; 60/minute.
+          description: Active account with geographic access. canReviewCorrections includes editors of archived records. canConsume indicates inventory editing rights. The server checks the original balance before each adjustment. No-store, 60 requests per minute.
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -1199,6 +1587,73 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /plants/{plant}/events/{event}/revisions:
+    parameters:
+      - { in: path, name: plant, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: event, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listPlantEventRevisions
+      summary: Read corrections to a visible action with plant editing rights
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 100000 } }
+      responses:
+        '200':
+          description: Ten revisions per page, newest first. Each data entry contains version, actorId, reason, recordedAt, previous and corrected. Values include comment, maintenance, substrates and watering with the original snapshot keys (with_products, water_liters, fertilizers). Meta includes current_page, last_page, total and per_page.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: correctPlantEvent
+      summary: Correct or remove a plant history entry
+      description: Requires edit rights on the plant and on each adjusted stock item. Uses the current plant version. The date may be corrected on unarchived plants. Removing an entry hides it from history and keeps its audit trail, attachments, and prior stock movements. Neither operation repeats a lifecycle transition. The event list returns the latest effective values and the plant version of the latest revision, or null when unchanged. If a correction removed the fertilizer, watering.fertilizers is empty and watering.restorableFertilizers preserves the original rows for a subsequent correction. Stock corrections after a physical count on the same balance are rejected.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: { type: integer, minimum: 1 }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                occurred_at: { type: string, format: date-time, description: Zoned timestamp from 2000 to now }
+                remove: { type: boolean, description: Set to true with only version and reason to confirm removal }
+                comment: { type: [string, 'null'], maxLength: 2000 }
+                type: { type: string, minLength: 1, maxLength: 80, description: Maintenance type }
+                with_products: { type: boolean }
+                water_liters: { type: [string, 'null'], description: Positive decimal string up to 1000000 with at most three decimal places. }
+                amounts:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [movement_id, value]
+                    additionalProperties: false
+                    properties:
+                      movement_id: { type: string, format: uuid, description: Original inventory issue ID from the selected event. }
+                      value: { type: string, description: Positive decimal string up to 1000000 with at most three decimal places. Fertilizers use dose per liter and substrates use the original stock unit. }
+      responses:
+        '204':
+          description: Saved the revision and the stock differences in one transaction. Reload the plant before another edit.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
   /plants/{plant}/actions:
     parameters:
       - in: path
@@ -1294,6 +1749,85 @@ paths:
           description: No active authenticated account.
         '429':
           description: Application request limit exceeded.
+  /instance-settings/status:
+    get:
+      operationId: getInstanceStatus
+      summary: Read administrative status and the ten latest settings changes
+      description: Requires an active administrator. Private, no-store. Limited to 20 requests per minute. Reports configuration without contacting external integrations or decrypting backups.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Diagnostics with no credentials, paths, or setting values. An unavailable measurement is null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [desktop, database, storage, queue, configured, backups, changes]
+                    properties:
+                      desktop: {type: boolean}
+                      database: {type: string}
+                      storage:
+                        type: object
+                        required: [driver, freeBytes]
+                        properties:
+                          driver: {type: string, enum: [local, s3]}
+                          freeBytes: {type: [integer, 'null'], minimum: 0}
+                      queue:
+                        type: object
+                        required: [synchronous, size, failed]
+                        properties:
+                          synchronous: {type: boolean}
+                          size: {type: [integer, 'null'], minimum: 0}
+                          failed: {type: [integer, 'null'], minimum: 0}
+                      configured:
+                        type: object
+                        required: [homeAssistant, homebridge, mqtt, oidc]
+                        additionalProperties: {type: boolean}
+                      backups:
+                        type: [object, 'null']
+                        description: Desktop manages its backups separately and returns null.
+                        required: [enabled, recipient, frequency, archives]
+                        properties:
+                          enabled: {type: boolean}
+                          recipient: {type: boolean, description: Whether the public recipient has the expected format.}
+                          frequency: {enum: [daily, weekly, null]}
+                          integrity:
+                            type: [object, 'null']
+                            description: Periodic SHA-256 verification of encrypted backup files. This does not establish restore success.
+                            properties:
+                              at: {type: [string, 'null'], format: date-time}
+                              verified: {type: integer, minimum: 0}
+                              failed: {type: integer, minimum: 0}
+                          archives:
+                            type: [object, 'null']
+                            description: Metadata only. Unavailable for unreadable directories and directories with more than 1000 entries.
+                            required: [count, latestAt, unchecked]
+                            properties:
+                              count: {type: integer, minimum: 0}
+                              unchecked: {type: integer, minimum: 0}
+                              latestAt: {type: [string, 'null'], format: date-time}
+                      changes:
+                        type: array
+                        maxItems: 10
+                        items:
+                          type: object
+                          required: [group, actor, changedAt, version]
+                          properties:
+                            group: {type: string, enum: [instance, connections, lifecycle, notifications]}
+                            actor: {type: [string, 'null']}
+                            changedAt: {type: string, format: date-time}
+                            version: {type: integer}
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
   /instance-settings:
     get:
       operationId: getInstanceSettings
@@ -1412,9 +1946,13 @@ paths:
               type: object
               required: [days, mode, version]
               properties:
+                invalid_only:
+                  type: boolean
+                  description: Manual mode only. Restrict the preview and deletion to invalid quality.
                 days:
+                  description: Minimum one day unless invalid_only is true.
                   type: integer
-                  minimum: 1
+                  minimum: 0
                   maximum: 36500
                 mode:
                   type: string
@@ -1535,6 +2073,15 @@ paths:
         - sessionCookie: []
       parameters:
         - in: query
+          name: is_triploid
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
+          name: is_f1
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
+          name: seed_type
+          schema: { type: string, enum: [feminized, regular, auto] }
+        - in: query
           name: per_page
           description: Result page length; defaults to 20, or 50 for raw measurement history.
           schema: { type: integer, minimum: 1, maximum: 100 }
@@ -1590,6 +2137,76 @@ paths:
         '409':
           description: Version conflict; reload current state before retrying.
         '422':
+          $ref: '#/components/responses/Error'
+  /strains/batch:
+    patch:
+      operationId: updateStrainTraits
+      summary: Apply shared characteristics to selected strains
+      description: Requires strains.manage. Send each strain ID once with its current version. Omitted characteristics stay unchanged. Set nullable traits to null to clear them. Any conflict cancels the entire request.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [strains, changes]
+              properties:
+                strains:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, version]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      version:
+                        $ref: '#/components/schemas/StrainInput/properties/version'
+                changes:
+                  type: object
+                  minProperties: 1
+                  additionalProperties: false
+                  properties:
+                    classification:
+                      $ref: '#/components/schemas/StrainInput/properties/classification'
+                    is_triploid:
+                      $ref: '#/components/schemas/StrainInput/properties/is_triploid'
+                    is_f1:
+                      $ref: '#/components/schemas/StrainInput/properties/is_f1'
+                    seed_type:
+                      $ref: '#/components/schemas/StrainInput/properties/seed_type'
+                    thc:
+                      $ref: '#/components/schemas/StrainInput/properties/thc'
+                    cbd:
+                      $ref: '#/components/schemas/StrainInput/properties/cbd'
+                    theoretical_yield:
+                      $ref: '#/components/schemas/StrainInput/properties/theoretical_yield'
+                    lineage:
+                      $ref: '#/components/schemas/StrainInput/properties/lineage'
+                    aroma:
+                      $ref: '#/components/schemas/StrainInput/properties/aroma'
+                    reported_effects:
+                      $ref: '#/components/schemas/StrainInput/properties/reported_effects'
+                    source_url:
+                      $ref: '#/components/schemas/StrainInput/properties/source_url'
+      responses:
+        '204':
+          description: The selection was processed. Only changed strains received new versions.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: At least one strain was removed or changed. Reload the selection before retrying.
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
           $ref: '#/components/responses/Error'
   /strains/{strain}:
     parameters:
@@ -1841,10 +2458,10 @@ paths:
         -
           in: "query"
           name: "sort"
-          description: "Sort the complete filtered result before pagination; missing values stay last."
+          description: "Sort the filtered list before pagination. Use issues_desc to show sources matching issues_only first, or issues_asc to show them last. Ties use sensor name, then source ID."
           schema:
             type: "string"
-            enum: ["name_asc", "name_desc", "observed_asc", "observed_desc", "accepted_asc", "accepted_desc"]
+            enum: ["name_asc", "name_desc", "observed_asc", "observed_desc", "accepted_asc", "accepted_desc", "issues_desc", "issues_asc"]
             default: "name_asc"
         - in: query
           name: search
@@ -1862,10 +2479,15 @@ paths:
             type: string
             enum: [enabled, paused, sensor_disabled, device_retired, credential_invalid, source_unavailable]
         - in: query
+          name: issues_only
+          description: Pass 1 to return only sources that need attention.
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
           name: freshness
+          description: Use silent for enabled sources with a missing or stale reading. Each result keeps the actual freshness value.
           schema:
             type: string
-            enum: [fresh, stale, missing, unknown]
+            enum: [fresh, stale, missing, unknown, silent]
         - in: query
           name: page
           schema:
@@ -2755,6 +3377,721 @@ paths:
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
+  /account/mobile-devices:
+    get:
+      operationId: listMobileDevices
+      summary: List the current account's paired mobile registrations
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Device registrations. Current marks the device bound to the caller's session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, label, paired_at, current]
+                      properties:
+                        id: { type: string, format: uuid }
+                        label: { type: string }
+                        paired_at: { type: string, format: date-time }
+                        current: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-files:
+    get:
+      operationId: listOfflineLibraryFiles
+      summary: Find accessible library files eligible for an offline copy
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Up to 30 matching files, each at most 2 MiB.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 30
+                    items: { $ref: '#/components/schemas/OfflineLibraryFile' }
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-files/selection:
+    post:
+      operationId: authorizeOfflineLibrarySelection
+      summary: Authorize or revalidate a paired device's offline file selection
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [ids]
+                  properties:
+                    ids:
+                      type: array
+                      minItems: 1
+                      maxItems: 4
+                      uniqueItems: true
+                      items: { type: string, format: uuid }
+                - type: object
+                  required: [ticket]
+                  properties:
+                    ticket: { type: string, maxLength: 2048 }
+      responses:
+        '200':
+          description: The selection manifest and expiring ticket, or verification of an existing ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    oneOf:
+                      - type: object
+                        required: [files, expiresAt, ticket]
+                        properties:
+                          files:
+                            type: array
+                            maxItems: 4
+                            items: { $ref: '#/components/schemas/OfflineLibraryFile' }
+                          expiresAt: { type: string, format: date-time }
+                          ticket: { type: string }
+                      - type: object
+                        required: [valid]
+                        properties:
+                          valid: { type: boolean, const: true }
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: The ticket expired or the selected version, device, or access is no longer valid.
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-files/{file}:
+    get:
+      operationId: downloadOfflineLibraryFile
+      summary: Download the authorized original for local encryption
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: path
+          name: file
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Private original with no-store caching.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-sites:
+    get:
+      operationId: bootstrapOfflineSites
+      summary: Download the current paired session's authorized site directory over HTTPS
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: A private no-store, bounded projection of accessible sites.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [sites, journalSiteIds, truncated, accountId, deviceId, version, savedAt, expiresAt]
+                    properties:
+                      sites:
+                        type: array
+                        maxItems: 50
+                        items:
+                          type: object
+                          required: [id, name]
+                          properties:
+                            id: { type: string, format: uuid }
+                            name: { type: string }
+                      journalSiteIds:
+                        type: array
+                        maxItems: 50
+                        items: { type: string, format: uuid }
+                        description: Sites whose journal can be used, excluding ancestors visible only for navigation.
+                      truncated: { type: boolean }
+                      accountId: { type: string, format: uuid }
+                      deviceId: { type: string, format: uuid }
+                      version: { type: string }
+                      savedAt: { type: string, format: date-time }
+                      expiresAt: { type: string, format: date-time }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-journal:
+    get:
+      operationId: pullOfflineJournalNotes
+      summary: Download site journal notes or changes for a paired HTTPS session
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: string, minLength: 64, maxLength: 64 }
+          description: Current version returned by the offline site directory.
+        - in: query
+          name: cursor
+          schema: { type: string, maxLength: 1024 }
+          description: Omit to download the initial copy. Otherwise, supply the last returned opaque cursor.
+      responses:
+        '200':
+          description: A private no-store page of up to 50 changes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [changes, cursor, hasMore]
+                    properties:
+                      cursor: { type: string }
+                      hasMore: { type: boolean }
+                      changes:
+                        type: array
+                        maxItems: 50
+                        items:
+                          oneOf:
+                            - type: object
+                              required: [type, id, site_id, title, body, occurred_at]
+                              properties:
+                                type: { type: string, enum: [upsert] }
+                                id: { type: string, format: uuid }
+                                site_id: { type: string, format: uuid }
+                                title: { type: string }
+                                body: { type: string }
+                                occurred_at: { type: string, format: date-time }
+                            - type: object
+                              required: [type, id]
+                              properties:
+                                type: { type: string, enum: [remove] }
+                                id: { type: string, format: uuid }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: The cursor or site's directory version is no longer valid. Download the directory again.
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-plants:
+    get:
+      operationId: downloadOfflinePlantCatalog
+      summary: Download searchable plant summaries for a paired HTTPS session
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: string, minLength: 64, maxLength: 64 }
+          description: Current version returned by the offline site directory.
+        - in: query
+          name: check
+          schema: { type: integer, enum: [0, 1], default: 0 }
+          description: Use 1 to retrieve only the access fingerprint.
+      responses:
+        '200':
+          description: The bounded plant catalog or its access fingerprint, with private no-store caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [version]
+                    properties:
+                      version: { type: string, description: Fingerprint of the authorized projection. }
+                      truncated: { type: boolean }
+                      creation:
+                        type: object
+                        required: [locations, strains]
+                        properties:
+                          locations:
+                            type: array
+                            maxItems: 100
+                            items:
+                              type: object
+                              required: [id, type, name]
+                              properties:
+                                id: { type: string, format: uuid }
+                                type: { type: string, enum: [site, room, zone] }
+                                name: { type: string }
+                          strains:
+                            type: array
+                            maxItems: 100
+                            items:
+                              type: object
+                              required: [id, name]
+                              properties:
+                                id: { type: string, format: uuid }
+                                name: { type: string }
+                      plants:
+                        type: array
+                        maxItems: 100
+                        items:
+                          type: object
+                          required: [id, name, strain, phase, phaseName, location, version, canPhotograph, canMaintain, canWater]
+                          properties:
+                            id: { type: string, format: uuid }
+                            name: { type: string }
+                            strain: { type: string }
+                            phase: { type: string }
+                            phaseName: { type: [string, 'null'] }
+                            location:
+                              type: array
+                              maxItems: 3
+                              items: { type: string }
+                            version: { type: integer }
+                            canPhotograph: { type: boolean }
+                            canMaintain: { type: boolean }
+                            canWater: { type: boolean }
+                            waterLiters: { type: [string, 'null'] }
+                            wateringRecipe:
+                              type: [object, 'null']
+                              description: Current recipe and up to five usable stock sources for each product.
+                              properties:
+                                validUntil: { type: [string, 'null'], format: date-time }
+                                products:
+                                  type: array
+                                  maxItems: 20
+                                  items:
+                                    type: object
+                                    required: [id, name, unit, dose, balances]
+                                    properties:
+                                      id: { type: string, format: uuid }
+                                      name: { type: string }
+                                      unit: { type: string }
+                                      dose: { type: string }
+                                      balances:
+                                        type: array
+                                        maxItems: 5
+                                        items:
+                                          type: object
+                                          required: [id, name]
+                                          properties:
+                                            id: { type: string, format: uuid }
+                                            name: { type: string }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: The offline site directory has changed.
+        '429':
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: uploadOfflinePlannedPlant
+      summary: Create a previously queued planned plant from a paired HTTPS session
+      description: An identical retry returns the existing plant ID. New requests recheck strain availability, seed stock and location access.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_id, account_id, device_id, planned, strain_id, location]
+              properties:
+                request_id: { type: string, format: uuid }
+                account_id: { type: string, format: uuid }
+                device_id: { type: string, format: uuid }
+                planned: { type: boolean, const: true }
+                name: { type: [string, 'null'], maxLength: 120 }
+                strain_id: { type: string, format: uuid }
+                location:
+                  type: object
+                  required: [type, id]
+                  properties:
+                    type: { type: string, enum: [site, room, zone] }
+                    id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Receipt for an accepted or already recorded operation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string, format: uuid, description: Plant ID. }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-attachments/{plant}:
+    post:
+      operationId: uploadOfflinePlantAttachment
+      summary: Upload one private plant attachment or gallery photo
+      description: An identical upload retry returns the existing document ID. A new upload rechecks the plant version. The document, receipt, and optional gallery association commit together.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - in: path
+          name: plant
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [upload_id, account_id, device_id, version, file]
+              properties:
+                upload_id: { type: string, format: uuid }
+                account_id: { type: string, format: uuid }
+                device_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                gallery: { type: string, enum: ['0', '1'], default: '0', description: 'Set to 1 to add a JPEG, PNG, or WebP photo directly to the plant gallery.' }
+                file: { type: string, format: binary, description: One supported document up to 2 MiB. }
+      responses:
+        '200':
+          description: The document was accepted or previously uploaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id, gallery]
+                    properties:
+                      id: { type: string, format: uuid, description: Document ID. }
+                      gallery: { type: boolean }
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-maintenance/{plant}:
+    post:
+      operationId: uploadOfflinePlantMaintenance
+      summary: Record previously queued maintenance for a paired HTTPS session
+      description: An identical retry returns the plant receipt. A different request with a stale version is rejected and may be reviewed on the client.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - in: path
+          name: plant
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_id, account_id, device_id, version, type, occurred_at]
+              properties:
+                request_id: { type: string, format: uuid }
+                account_id: { type: string, format: uuid }
+                device_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                type: { type: string, minLength: 1, maxLength: 80 }
+                comment: { type: [string, 'null'], maxLength: 2000 }
+                occurred_at: { type: string, format: date-time }
+                attachment_id: { type: [string, 'null'], format: uuid, description: Upload ID accepted by the offline attachment endpoint. }
+      responses:
+        '200':
+          description: Receipt for an accepted or already recorded operation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string, format: uuid, description: Plant ID. }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/offline-watering/{plant}:
+    post:
+      operationId: uploadOfflinePlantWatering
+      summary: Record a completed manual watering from a paired HTTPS session
+      description: Fertilized watering rechecks the recipe and available stock at upload. An identical retry returns the plant receipt without issuing stock again.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - in: path
+          name: plant
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_id, account_id, device_id, version, with_products, occurred_at]
+              properties:
+                request_id: { type: string, format: uuid }
+                account_id: { type: string, format: uuid }
+                device_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                with_products: { type: boolean }
+                water_liters: { type: [string, 'null'], description: Decimal liters with up to three decimal places. }
+                comment: { type: [string, 'null'], maxLength: 2000 }
+                occurred_at: { type: string, format: date-time }
+                fertilizers:
+                  type: array
+                  description: Required with water volume when with_products is true.
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [inventory_item_id, balance_id, dose_per_liter, unit]
+                    properties:
+                      inventory_item_id: { type: string, format: uuid }
+                      balance_id: { type: string, format: uuid }
+                      dose_per_liter: { type: string }
+                      unit: { type: string, enum: [piece, g, kg, ml, l, m] }
+                attachment_id: { type: [string, 'null'], format: uuid, description: Upload ID accepted by the offline attachment endpoint. }
+      responses:
+        '200':
+          description: Receipt for an accepted or already recorded operation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string, format: uuid, description: Plant ID. }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/journal-notes:
+    post:
+      operationId: uploadOfflineJournalNote
+      summary: Add a site journal note from a paired session over HTTPS
+      description: A retry with the same operation and payload returns the existing receipt. Current site and device access are checked for new writes and retries.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id, account_id, device_id, site_id, title, body, occurred_at]
+              properties:
+                operation_id: { type: string, format: uuid }
+                account_id: { type: string, format: uuid }
+                device_id: { type: string, format: uuid }
+                site_id: { type: string, format: uuid }
+                title: { type: string, minLength: 1, maxLength: 160 }
+                body: { type: string, minLength: 1, maxLength: 2000 }
+                occurred_at: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The previous receipt for this operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileJournalReceipt'
+        '201':
+          description: The note was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileJournalReceipt'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/pairing:
+    post:
+      operationId: issueMobilePairingCode
+      summary: Issue a single-use five-minute code over HTTPS
+      description: Issuing a new code replaces the current account's pending code.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '201':
+          description: Private no-store pairing code and expiration.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [code, expires_at]
+                    properties:
+                      code: { type: string, minLength: 43, maxLength: 43 }
+                      expires_at: { type: string, format: date-time }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/redeem:
+    post:
+      operationId: redeemMobilePairingCode
+      summary: Consume a code for the current account over HTTPS
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, label]
+              properties:
+                code: { type: string, minLength: 43, maxLength: 43 }
+                label: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '201':
+          description: Registration bound to the current session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string, format: uuid }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /account/mobile-devices/{device}:
+    delete:
+      operationId: removeMobileDevice
+      summary: Remove a registration belonging to the current account
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: device
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Registration removed.
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
   /account/security:
     get:
       operationId: getOwnAccountSecurity
@@ -2874,6 +4211,8 @@ paths:
       description: Latest opening/recovery per accessible alert episode, ordered by event time then UUID descending. Captured-location access applies to items and unread count. Reading has no side effects; no-store, 60/minute.
       parameters:
         - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: action_page, schema: { type: integer, minimum: 1, default: 1 }, description: Independent page for due plant reminders. }
+        - { in: query, name: action_group, schema: { type: string, enum: [urgency, location] }, description: Order reminders before pagination. Defaults to plant name when omitted. }
         - { in: query, name: summary, schema: { type: integer, enum: [0, 1], default: 0 }, description: Return counts and an empty items list only. }
       responses:
         '200':
@@ -2887,6 +4226,29 @@ paths:
                     $ref: '#/components/schemas/NotificationInbox'
         '401': { description: Active current session required }
         '422': { description: Invalid pagination or summary parameter }
+  /notifications/inbox/snooze:
+    post:
+      operationId: snoozePlantReminders
+      security: [{ sessionCookie: [] }]
+      summary: Hide reminders for one plant version in the current account’s inbox for one hour
+      description: Requires CSRF and a currently due plant visible to the requesting user. Does not modify the plant or dashboard. Limited to 30 requests per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plant_id, version]
+              properties:
+                plant_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+      responses:
+        '204': { description: Personal reminder snoozed }
+        '401': { description: Active session required }
+        '403': { description: Notification access required }
+        '404': { description: No visible reminder for that plant version }
+        '422': { description: Invalid plant identifier or version }
+        '429': { description: Rate limit exceeded }
   /notifications/inbox/read:
     post:
       operationId: markNotificationInboxRead
@@ -3311,7 +4673,7 @@ paths:
                   items: { type: string, enum: [summary, stages, strains, activity, locations, upcoming] }
                 format: { type: string, enum: [pdf, csv] }
                 locale: { type: string, enum: [en, fr] }
-                timezone: { type: string, maxLength: 64, example: Europe/Paris }
+                timezone: { type: string, maxLength: 64, example: Europe/Paris, description: The configured instance time zone takes precedence. }
                 request_key: { type: string, format: uuid }
       responses:
         '202': { description: Queued export metadata; poll the list and use the existing private export download endpoint when ready. }
@@ -3325,7 +4687,7 @@ paths:
     get:
       operationId: getCultureOverview
       summary: Read current culture figures and recent activity
-      description: Current active session and dashboard.view required. Optional accessible site. Current-state counts, lifetime recorded yield, UTC daily activity and at most twelve upcoming/overdue steps. Location scopes apply to plants and historic events. Read-only, private/no-store; 30 reads per minute. No transactional snapshot guarantee.
+      description: Current active session and dashboard.view required. Optional accessible site. Current-state counts, lifetime recorded yield, daily activity in the instance time zone and at most twelve upcoming/overdue steps. Location scopes apply to plants and historic events. Read-only, private/no-store; 30 reads per minute. No transactional snapshot guarantee.
       security:
         - sessionCookie: []
       parameters:
@@ -4042,6 +5404,10 @@ paths:
           sessionCookie: []
       parameters:
         - in: query
+          name: include_channels
+          description: Request all compatible channels and import flags instead of a five-channel preview.
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
           name: per_page
           description: Result page length; defaults to 20, or 50 for raw measurement history.
           schema: { type: integer, minimum: 1, maximum: 100 }
@@ -4077,7 +5443,7 @@ paths:
   /integrations/home-assistant/import:
     post:
       operationId: "importHomeAssistantEntities"
-      summary: "Import selected devices and all compatible numeric or boolean channels"
+      summary: "Import selected devices and compatible numeric or boolean channels"
       description: "integrations.manage (or administrator) and CSRF required. Select 1–10 device IDs returned by discovery, expanding to at most 1000 compatible numeric/boolean channels atomically. Reimports add missing channels and retain channel names and disabled states. No placeholders. Atomic provider-identity reuse, including shared physical devices and repeated imports. Manual assets remain independent. Fixed read-only template retrieves device metadata; provider state/actions are never modified."
       security:
         -
@@ -4091,6 +5457,13 @@ paths:
               required:
                 - "device_ids"
               properties:
+                entity_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  uniqueItems: true
+                  items: { type: string, maxLength: 255 }
+                  description: Optional subset of channel IDs from the selected devices. Include at least one per device. Omit for all compatible channels.
                 device_ids:
                   type: "array"
                   minItems: 1
@@ -4139,6 +5512,81 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /integrations/home-assistant/devices/check:
+    post:
+      operationId: checkHomeAssistantDevices
+      summary: Check imported physical devices against the current Home Assistant registry
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_ids]
+              properties:
+                asset_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Missing or unavailable devices only. A non-null revision permits a removal request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [assetId, name, status, channels, plants, revision]
+                      properties:
+                        assetId: { type: string, format: uuid }
+                        name: { type: string }
+                        status: { type: string, enum: [missing, unavailable] }
+                        channels: { type: integer, minimum: 0 }
+                        plants: { type: integer, minimum: 0 }
+                        revision: { type: [string, "null"], pattern: '^[a-f0-9]{64}$' }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /integrations/home-assistant/devices/{asset}:
+    delete:
+      operationId: removeMissingHomeAssistantDevice
+      summary: Recheck absence, retire the hardware and disconnect all its entities while preserving history
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        "204": { description: Device retired and all its channels disconnected. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: The device returned or its configuration changed. Refresh before retrying. }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /integrations/home-assistant/links:
     get:
       operationId: "listHomeAssistantLinks"
@@ -4379,6 +5827,10 @@ paths:
           sessionCookie: []
       parameters:
         - in: query
+          name: include_channels
+          description: Request all compatible channels and import flags instead of a five-channel preview.
+          schema: { type: integer, enum: [0, 1] }
+        - in: query
           name: per_page
           description: Result page length; defaults to 20, or 50 for raw measurement history.
           schema: { type: integer, minimum: 1, maximum: 100 }
@@ -4414,7 +5866,7 @@ paths:
   /integrations/homebridge/import:
     post:
       operationId: "importHomebridgeEntities"
-      summary: "Import selected devices and all compatible numeric or boolean channels"
+      summary: "Import selected devices and compatible numeric or boolean channels"
       description: "integrations.manage (or administrator) and CSRF required. Select 1–10 device IDs returned by discovery, expanding to at most 1000 compatible numeric/boolean channels atomically. Reimports add missing channels and retain channel names and disabled states. No placeholders. Atomic provider-identity reuse, including shared physical devices and repeated imports. Manual assets remain independent. Homebridge UI accessory metadata groups channels by physical accessory. Numeric and boolean readings only; timestamps reflect polling time. Provider state/actions are never modified."
       security:
         -
@@ -4428,6 +5880,13 @@ paths:
               required:
                 - "device_ids"
               properties:
+                entity_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  uniqueItems: true
+                  items: { type: string, maxLength: 255 }
+                  description: Optional subset of channel IDs from the selected devices. Include at least one per device. Omit for all compatible channels.
                 device_ids:
                   type: "array"
                   minItems: 1
@@ -5940,6 +7399,35 @@ paths:
         '429':
           $ref: '#/components/responses/Error'
   /sensors:
+    delete:
+      operationId: deleteSelectedSensors
+      summary: Permanently delete a confirmed selection of channels
+      description: Deletes the selected channels, their sources and their readings while keeping the devices in one transaction. Requires the same permissions as individual deletion for every channel. No physical commands are sent. If any check fails, the whole selection is preserved.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_ids]
+              properties:
+                confirm_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+      responses:
+        '204': { description: All selected channels deleted. }
+        '403': { description: Insufficient permissions. }
+        '404': { description: A selected channel no longer exists. }
+        '409': { description: A protected reference or an ongoing operation prevents deletion. }
+        '422': { description: Invalid selection or protected channel. For a blocked channel in a multi-channel selection the error key confirm_ids.N identifies its zero-based position in the request. }
+        '429':
+          $ref: '#/components/responses/Error'
     get:
       operationId: listSensors
       summary: Browse sensors
@@ -6079,6 +7567,33 @@ paths:
         '502':
           $ref: '#/components/responses/Error'
   /sensors/{sensor}:
+    delete:
+      operationId: deleteSensor
+      summary: Delete one channel, its sources and readings permanently
+      description: Requires unrestricted location access and channel management. Deleting hardware also requires hardware management. Changes to integrations and linked plants require their respective permissions. No command is sent to physical hardware.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - in: path
+          name: sensor
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_id]
+              properties:
+                confirm_id: { type: string, format: uuid, description: Must match the explicitly confirmed target ID. }
+      responses:
+        '204': { description: Permanently deleted. }
+        '403': { description: Insufficient permissions. }
+        '404': { description: Missing or inaccessible record. }
+        '409': { description: "A document, journal entry, alert rule or ongoing operation prevents deletion." }
+        '422': { description: Missing or incorrect confirmation. }
     get:
       operationId: getSensor
       summary: Read one sensor configuration for direct history navigation
@@ -6146,12 +7661,49 @@ paths:
         '429':
           $ref: '#/components/responses/Error'
   /assets:
+    delete:
+      operationId: deleteSelectedAssets
+      summary: Permanently delete a confirmed selection of devices
+      description: Deletes the selected devices, assignments, local command records, channels, sources and readings in one transaction. Requires the same permissions as individual deletion for every device. No physical commands are sent. If any check fails, the whole selection is preserved.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_ids]
+              properties:
+                confirm_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+      responses:
+        '204': { description: All selected devices deleted. }
+        '403': { description: Insufficient permissions. }
+        '404': { description: A selected device no longer exists. }
+        '409': { description: A protected reference or an ongoing operation prevents deletion. }
+        '422': { description: Invalid selection or protected device. For a blocked device in a multi-device selection the error key confirm_ids.N identifies its zero-based position in the request. }
+        '429':
+          $ref: '#/components/responses/Error'
     get:
       operationId: listAssets
       summary: Search hardware
       security:
         - sessionCookie: []
       parameters:
+        - in: query
+          name: location_type
+          description: Direct assignments only. Supply together with location_id.
+          schema: { type: string, enum: [site, room, zone] }
+        - in: query
+          name: location_id
+          description: Provide the matching location_type.
+          schema: { type: string, format: uuid }
         - in: query
           name: per_page
           description: Result page length; defaults to 20, or 50 for raw measurement history.
@@ -6232,6 +7784,28 @@ paths:
         '429':
           $ref: '#/components/responses/Error'
   /assets/{asset}:
+    delete:
+      operationId: deleteAsset
+      summary: Delete a device, its assignments, channels, sources and readings permanently
+      description: Requires unrestricted location access and channel management. Deleting hardware also requires hardware management. Changes to integrations and linked plants require their respective permissions. No command is sent to physical hardware.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_id]
+              properties:
+                confirm_id: { type: string, format: uuid, description: Must match the explicitly confirmed target ID. }
+      responses:
+        '204': { description: Permanently deleted. }
+        '403': { description: Insufficient permissions. }
+        '404': { description: Missing or inaccessible record. }
+        '409': { description: "A document, journal entry, alert rule or ongoing operation prevents deletion." }
+        '422': { description: Missing or incorrect confirmation. }
     parameters:
       - in: path
         name: asset
@@ -6397,6 +7971,51 @@ paths:
           description: Data array of id, name and disabled target options.
         '403':
           $ref: '#/components/responses/Error'
+  /assets/{asset}/commands:
+    get:
+      operationId: getAssetCommandHistory
+      summary: Read equipment commands and their observed outcomes
+      description: Requires access to the equipment now and to its assignments when the command ran. Only users with global location access can see commands without a recorded assignment. This read does not contact the provider.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { in: path, name: asset, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+      responses:
+        '200':
+          description: Newest commands first. A null observedOn means no final state was recorded, even if an integration acknowledged a self-stopping pump start.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [createdAt, confirmedAt, requestedOn, observedOn, origin, status, diagnostic]
+                      properties:
+                        createdAt: { type: string, format: date-time }
+                        confirmedAt: { type: [string, 'null'], format: date-time }
+                        requestedOn: { type: boolean }
+                        observedOn: { type: [boolean, 'null'] }
+                        origin: { type: string, enum: [manual, channel, scheduled, pump, timer, stop] }
+                        status: { type: string, enum: [pending, confirmed, submitted, uncertain] }
+                        diagnostic: { type: string, enum: [verified, unchanged, mismatch, unavailable, submitted, legacy, pending, unconfirmed] }
+                  meta:
+                    type: object
+                    required: [current_page, last_page, total, per_page]
+                    properties:
+                      current_page: { type: integer }
+                      last_page: { type: integer }
+                      total: { type: integer }
+                      per_page: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /assets/{asset}/power:
     parameters:
       - in: path
@@ -6549,6 +8168,7 @@ paths:
           schema: { type: integer, enum: [10, 20, 50, 100], default: 20 }
         - in: query
           name: status
+          description: Active excludes planned, maturing, and archived plants. All includes maturing plants and excludes archived plants.
           schema: { type: string, enum: [all, active, planned], default: all }
       responses:
         '200':
@@ -7327,6 +8947,9 @@ paths:
                     properties:
                       requiresSetup:
                         type: boolean
+                      passkeysAvailable:
+                        type: boolean
+                        description: Whether this request uses the configured host and an eligible origin for WebAuthn.
     post:
       operationId: createFirstAdministrator
       summary: Create the first administrator pending email activation
@@ -7382,6 +9005,136 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
         '429':
+          $ref: '#/components/responses/Error'
+  /auth/passkeys/options:
+    post:
+      operationId: createPasskeyLoginChallenge
+      summary: Start a discoverable WebAuthn assertion for the current guest session and origin
+      security:
+        - csrfToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/PasskeyOptions'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/passkeys/login:
+    post:
+      operationId: loginWithPasskey
+      summary: Verify the assertion and start an authenticated session
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential:
+                  $ref: '#/components/schemas/PasskeyCredential'
+      responses:
+        '200':
+          $ref: '#/components/responses/User'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /account/passkeys/options:
+    post:
+      operationId: createPasskeyRegistrationChallenge
+      summary: Start WebAuthn enrollment after a recent sign-in
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/PasskeyOptions'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /account/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: List the current account's passkeys for this hostname
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Passkey summaries and whether the current sign-in is recent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [keys, recentlyVerified]
+                    properties:
+                      keys:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Passkey'
+                      recentlyVerified:
+                        type: boolean
+    post:
+      operationId: registerPasskey
+      summary: Verify a registration response and save the passkey for the current account
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, credential]
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+                credential:
+                  $ref: '#/components/schemas/PasskeyCredential'
+      responses:
+        '201':
+          description: Passkey saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Passkey'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /account/passkeys/{passkey}:
+    delete:
+      operationId: removePasskey
+      summary: Remove a passkey owned by the current account after a recent sign-in
+      parameters:
+        - name: passkey
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Passkey removed.
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
   /auth/user:
     get:
@@ -7610,6 +9363,21 @@ components:
       name: X-XSRF-TOKEN
       description: Requires the session cookie returned by /auth/csrf as well.
   responses:
+    PasskeyOptions:
+      description: WebAuthn options in browser JSON format. The challenge expires after five minutes and is bound to this session and origin.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [challenge]
+                properties:
+                  challenge:
+                    type: string
+                    description: Base64url-encoded challenge.
     ManagedUser:
       description: Managed account without credentials or session metadata.
       content:
@@ -7652,39 +9420,58 @@ components:
                   items:
                     type: string
   schemas:
-  BluetoothOperation:
-    type: object
-    required:
-    - id
-    - kind
-    - status
-    - data
-    - error
-    properties:
-      id:
-        type: string
-        format: uuid
-      kind:
-        enum:
-        - discover
-        - pair
-        - read
-      status:
-        enum:
-        - pending
-        - completed
-        - failed
-      data:
-        type:
-        - array
-        - object
-        - 'null'
-        description: Discovery candidates (id/name/rssi), paired BluetoothDevice,
-          or stored/duplicates counts
-      error:
-        type:
-        - string
-        - 'null'
+    PasskeyCredential:
+      type: string
+      maxLength: 16384
+      description: JSON-encoded PublicKeyCredential returned by the browser's WebAuthn ceremony.
+    Passkey:
+      type: object
+      required: [id, name, createdAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
+    BluetoothOperation:
+      type: object
+      required:
+      - id
+      - kind
+      - status
+      - data
+      - error
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          enum:
+          - discover
+          - pair
+          - read
+        status:
+          enum:
+          - pending
+          - completed
+          - failed
+        data:
+          type:
+          - array
+          - object
+          - 'null'
+          description: Discovery candidates (id/name/rssi), paired BluetoothDevice,
+            or stored/duplicates counts
+        error:
+          type:
+          - string
+          - 'null'
     "BluetoothDevice":
       "type": "object"
       "required": ["id", "assetId", "name", "version", "channels", "isEnabled"]
@@ -7811,6 +9598,11 @@ components:
           type: string
           enum: ['d/m/Y', 'd.m.Y', 'd-m-Y', 'm/d/Y', 'Y-m-d', 'localized-short', 'localized', 'localized-long', 'localized-full']
           default: 'd/m/Y'
+        timezone:
+          type: string
+          readOnly: true
+          description: IANA time zone used for local calendar days and display.
+          example: Europe/Paris
         timeFormat:
           type: string
           enum: ['24', '12']
@@ -7877,10 +9669,26 @@ components:
         strain_id:
           type: string
           format: uuid
+        source_plant_id:
+          type: string
+          format: uuid
+          description: Creation only. A manageable source in growth with the requested strain. Cuttings start in the cutting stage without consuming seeds. The default start_growth action starts the growth timer on confirmation. Cannot be combined with planned=true. Plant records return isCutting, isMother, cuttingsCount (direct cuttings visible to the user) and sourcePlant (id and name, or null if absent, deleted or inaccessible). The strain is locked on cuttings and their sources.
+        is_mother:
+          type: boolean
+          description: Enable only when editing a plant in growth. A mother stays in growth with no deadline or outgoing transitions. Turning the flag off starts a new growth timer using the saved duration.
         strain_change_reason:
           type: [string, 'null']
           maxLength: 2000
           description: PATCH only. Required when strain_id changes. Stored with old/new strain UUIDs and names, actor and timestamps in the update event.
+        duration_overrides:
+          type: object
+          description: PATCH only. Map timed stage IDs to total days for this plant. Omit unchanged stages. Null restores the captured duration. The current deadline is recalculated from phaseStartedAt. Excludes flush and indefinite stages. Changes are recorded in the update event's snapshot.duration_changes.
+          additionalProperties:
+            type: [integer, 'null']
+            minimum: 1
+            maximum: 3650
+          example:
+            flowering: 63
         version:
           type: integer
           minimum: 1
@@ -7888,10 +9696,18 @@ components:
           type: boolean
           default: false
           description: Creation only. Await sowing with null actual start dates; a nonnull started_at is prohibited.
+        batch_size:
+          type: integer
+          minimum: 2
+          maximum: 20
+          description: Creation only. A supplied name gets a unique number suffix within the batch.
+        use_selected_location:
+          type: boolean
+          description: Creation only. Use the submitted location even when automatic relocation is enabled in the cycle. Subsequent lifecycle actions follow the cycle settings.
         started_at:
           type: [string, 'null']
           format: date-time
-          description: Explicit timezone required, year 2000 or later, no future date. Omitted or null uses now. Initial phase is sowing unless planned is true. Planned plants have no actual start or deadline until the sow action.
+          description: Explicit timezone required, year 2000 or later, no future date. Omitted or null uses now. Initial phase is sowing unless planned is true or a cutting is created. The date of a cutting cannot precede the start of the source plant’s current growth stage. Planned plants have no actual start or deadline until the sow action.
         location:
           type: object
           required: [type, id]
@@ -7915,7 +9731,7 @@ components:
           maxItems: 100
           uniqueItems: true
           items: { type: string, format: uuid }
-          description: Summary channel selection. Null uses up to four automatic channels; an empty list hides readings on summary cards. Only visible channels of linked devices are allowed. Detail always includes every visible linked channel. Omission preserves the selection on PATCH; removing a linked device trims it.
+          description: Ordered channel IDs for plant cards and table rows. Null selects channels automatically and initially shows up to four. An empty list hides summary readings. Only visible channels of linked devices are allowed. The detail view includes every visible linked channel grouped by device. Omission on PATCH preserves the selection and order. Detaching a device removes its channels from the selection.
     MaintenanceType:
       type: object
       required: [id, name, version]
@@ -8002,6 +9818,14 @@ components:
       description: Confirm an actual lifecycle action. Explicit timestamp must be timezone-aware, at least the phase start and not in the future. Request UUID makes identical retries idempotent for the same actor; changed content conflicts. Expected phase deadlines do not prevent early manual confirmation. The initial Curing-to-Maturation action requires a positive harvest weight. Stage and availableActions metadata on plant/card responses describe the current configuration; nextAction is the first forward transition. Historical event snapshots retain lifecycle_action and lifecycle_stage names/icons.
       required: [version, request_id, action]
       properties:
+        container:
+          type: [object, 'null']
+          description: Supply an inventory item and balance for a replacement. For a return without replacement, send remove=true and previous=recover.
+          properties:
+            inventory_item_id: { type: string, format: uuid }
+            balance_id: { type: string, format: uuid }
+            previous: { type: [string, 'null'], enum: [recover, discard, null] }
+            remove: { type: boolean }
         version:
           type: integer
           minimum: 1
@@ -8163,6 +9987,11 @@ components:
           minimum: 1
           maximum: 3650
           default: 3
+        watering_default_mode:
+          type: string
+          enum: [water, fertilizer, alternate]
+          default: alternate
+          description: Prefills the watering choice outside the flush window. Only Alternate shows the fertilizer hint. Reads return wateringDefaults.defaultMode.
         watering_moisture_threshold:
           type: number
           minimum: 0
@@ -8181,6 +10010,16 @@ components:
           type: string
           format: uuid
           description: Add an accessible active image to the independent strain gallery. Requires strain management and current version on PATCH. Duplicate links are idempotent. No file copy or stock change.
+        is_triploid:
+          type: boolean
+          description: Defaults to false on creation. Omission on PATCH preserves the value. Read as boolean isTriploid.
+        is_f1:
+          type: boolean
+          description: Independent of triploidy. Defaults to false. Read as isF1.
+        seed_type:
+          type: [string, 'null']
+          enum: [feminized, regular, auto, null]
+          description: Read as seedType. Null clears the selection.
         theoretical_yield:
           type: [number, string, 'null']
           description: Optional theoretical strain yield in g/m², from 0 to 99999999.99 with up to two decimals. Null clears; omission preserves. Read as nullable decimal-string theoreticalYield. Independent of actual plant harvest weights.
@@ -8296,6 +10135,9 @@ components:
           properties:
             total:
               type: integer
+            issues:
+              type: integer
+              description: Number of sources matching issues_only before any list filters are applied.
             homeAssistant:
               type: integer
             homebridge:
@@ -8427,6 +10269,26 @@ components:
       type: string
       enum: [administration.view, plants.manage, strains.manage, locations.manage, assets.manage, sensors.manage, inventory.manage, alerts.manage, integrations.manage]
       description: Application capability intersected with geographic access; integrations includes Home Assistant discovery/import and automatic device/sensor/type creation.
+    OfflineLibraryFile:
+      type: object
+      required: [id, title, name, size, mediaType, version, sha256]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        name: { type: string }
+        size: { type: integer, minimum: 1, maximum: 2097152 }
+        mediaType: { type: string }
+        version: { type: integer }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+    MobileJournalReceipt:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id]
+          properties:
+            id: { type: string, format: uuid }
     AccountSecurityStatus:
       type: object
       required: [localPasswordAvailable, databaseSessions, otherSessions]
@@ -8462,9 +10324,60 @@ components:
           enum: ["info", "warning", "critical"]
     NotificationInbox:
       type: object
-      required: [unreadCount, readThrough, items, page, lastPage]
+      required: [unreadCount, maintenanceDue, readThrough, items, page, lastPage, actions]
       properties:
+        actions:
+          type: object
+          required: [total, page, offset, lastPage, items]
+          properties:
+            total: { type: integer, minimum: 0, description: Distinct accessible plants due for attention excluding personal snoozes. }
+            page: { type: integer, minimum: 1 }
+            offset: { type: integer, minimum: 0, description: Number of plants preceding this page in the active grouping. }
+            lastPage: { type: integer, minimum: 1 }
+            items:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                required: [id, name, version, canManage, location, wateringDue, wateringReason, lifecycle]
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  version: { type: integer, minimum: 1 }
+                  canManage: { type: boolean }
+                  location: { $ref: '#/components/schemas/AssetLocation' }
+                  wateringDue: { type: boolean }
+                  wateringReason:
+                    description: Only the reason for an active watering reminder is exposed. A measurement takes precedence over elapsed time.
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        required: [type, percent, threshold, observedAt]
+                        properties:
+                          type: { const: moisture }
+                          percent: { type: number, minimum: 0, maximum: 100 }
+                          threshold: { type: number, minimum: 0, maximum: 100 }
+                          observedAt: { type: string, format: date-time }
+                      - type: object
+                        required: [type, days, dueAt]
+                        properties:
+                          type: { const: elapsed }
+                          days: { type: integer, minimum: 1 }
+                          dueAt: { type: string, format: date-time }
+                  lifecycle:
+                    type: [object, 'null']
+                    required: [dueAt, action]
+                    properties:
+                      dueAt: { type: string, format: date-time }
+                      action:
+                        type: [object, 'null']
+                        required: [id, name, icon]
+                        properties:
+                          id: { type: string }
+                          name: { type: [string, 'null'] }
+                          icon: { type: string }
         unreadCount: { type: integer, minimum: 0 }
+        maintenanceDue: { type: integer, minimum: 0, description: Equipment tasks due today or earlier within your current access. }
         readThrough: { type: string, format: date-time }
         page: { type: integer, minimum: 1 }
         lastPage: { type: integer, minimum: 1 }
@@ -8640,7 +10553,11 @@ components:
               description: Recorded grams across accessible plants, including archives.
             byPhase:
               type: object
-              required: [planned, sowing, germination, growth, flowering, hanging_drying, rack_drying, curing, maturation, archived]
+              description: Counts by configured stage ID, including zero counts. Custom cycles can have different intermediate stages.
+              required: [planned, archived]
+              additionalProperties:
+                type: integer
+                minimum: 0
               properties:
                 planned:
                   type: integer
@@ -8649,6 +10566,9 @@ components:
                   type: integer
                   minimum: 0
                 germination:
+                  type: integer
+                  minimum: 0
+                cutting:
                   type: integer
                   minimum: 0
                 growth:
@@ -9065,6 +10985,12 @@ components:
           maxItems: 746
           items:
             $ref: "#/components/schemas/ReportBucket"
+        thresholds:
+          type: object
+          description: The highest lower bound and lowest upper bound from current enabled threshold rules for this sensor. An absent bound is null.
+          properties:
+            minimum: { type: [string, 'null'] }
+            maximum: { type: [string, 'null'] }
         alerts:
           type: "object"
           required: ["overlapping", "opened", "resolved", "acknowledged", "activeAtEnd"]
@@ -10556,6 +12482,7 @@ components:
       type: object
       required: [id, name, channelKey, isEnabled, expectedIntervalSeconds, description, device, measurementType]
       properties:
+        canDelete: { type: boolean, description: Base permission to request deletion. Linked records are checked again on submission. }
         id:
           type: string
           format: uuid
@@ -10725,6 +12652,7 @@ components:
       description: Multiple direct locations coexist with linked-plant locations. Restricted readers must cover every boundary; channels inherit this complete context.
       required: [id, category, name, status, assetTag, manufacturer, model, serialNumber, description, locations, plants, plantsCount, channelsCount, enabledChannelsCount]
       properties:
+        canDelete: { type: boolean, description: Base permission to request deletion. Linked records are checked again on submission. }
         powerControl:
           $ref: '#/components/schemas/AssetPowerSettings'
         canControlPower: { type: boolean }
@@ -10898,10 +12826,32 @@ components:
           type: integer
           minimum: 0
           readOnly: true
+          description: Number of visible direct children (rooms for sites, zones for rooms, zero for zones).
+        zoneCount:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Total visible zones across rooms, returned in site lists only.
+        plantCount:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Non-archived plants in this location and its accessible descendants. Returned in lists for selectable locations with plant read access.
     LocationInput:
       type: object
       description: Name required on creation; PATCH fields are optional and omissions preserve existing values.
       properties:
+        device_changes:
+          type: array
+          maxItems: 100
+          description: Attach or unlink devices at this location only. Requires hardware management. Other assignments remain unchanged.
+          items:
+            type: object
+            required: [id, attached]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              attached: { type: boolean }
         code:
           type: string
           minLength: 1

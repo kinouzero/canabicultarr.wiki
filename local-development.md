@@ -1,5 +1,7 @@
 # Development and verification
 
+**Installing the app?** Follow the [Desktop setup assistant](https://github.com/kinouzero/canabicultarr/wiki/desktop) or [Docker instructions](https://github.com/kinouzero/canabicultarr/wiki/installation#prepare-configuration). This page is for building and testing from source.
+
 The repository contains a Laravel 13 backend and a Vue 3/TypeScript frontend. PHP 8.5 and Node 26 are the configured runtimes. Composer and npm lockfiles pin dependencies; the application image supplies its PHP extensions. PostgreSQL 18 with TimescaleDB and Redis match the container configuration.
 
 ## Start a development environment
@@ -14,6 +16,242 @@ docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
 Bootstrap creates `backend/.env` as a symlink to `../.env`; direct Composer/Artisan commands therefore use the same configuration. Do not replace it with another file. Commands that atomically update environment keys resolve the shared target.
 
 This explicitly adds development dependencies, Vite and Compose Watch. Production uses `compose.yaml` alone and pulls the pinned GHCR image with compiled frontend assets. Rebuild dependency changes; do not expect a production runtime image to contain PHPUnit, Composer development packages or Node.
+
+## Desktop installers in GitHub releases
+
+Pushing a version tag that matches `frontend/package.json` runs the existing CI gates and builds five Desktop installers. The workflow publishes them in the same [GitHub release](https://github.com/kinouzero/canabicultarr/releases) as its versioned container images. The release waits for every installer to pass its package smoke test.
+
+| Platform | Release downloads |
+| --- | --- |
+| macOS | Apple Silicon and Intel disk images (`.dmg`), ad hoc signed and not notarized |
+| Windows | x64 setup program (`.exe`), unsigned and exercised under Wine |
+| Debian-family Linux | AMD64 and ARM64 packages (`.deb`) |
+
+Download the installer for your OS and architecture and compare its SHA-256 digest with `SHA256SUMS.txt` in the release. Release filenames include the application version and architecture. Branch and pull request builds do not publish installers.
+
+## Desktop time zone
+
+Desktop detects the computer's time zone each time the local server starts on macOS, Windows and Linux. If you change the system time zone, restart the Desktop server. No profile setting is needed. If the system zone cannot be identified, Desktop uses UTC.
+
+The overview, planner, date fields and exports use the instance time zone, including when a phone connects from a different region. Existing device schedules keep their own time zones. Changing this setting does not rewrite recorded timestamps.
+
+## Build the macOS Desktop installer
+
+The Desktop app uses the same compiled Vue and Laravel application as Docker. To build the macOS disk image, prepare the locked backend dependencies and frontend build, then run the build script on macOS with PHP 8.5, the Xcode Command Line Tools, Go, and Python 3:
+
+```sh
+(cd frontend && npm ci && npm run build)
+sh infrastructure/desktop/macos/build.sh
+```
+
+The package uses the version recorded by the frontend build, including in the installed web app and its About page. For an unpublished preview, set `CANABICULTARR_BUILD_VERSION` when running the frontend build. To upgrade a previous local preview, set `CANABICULTARR_DESKTOP_BUILD` to a higher numeric build revision when packaging.
+
+Open the resulting disk image in `.desktop-build/`, then open **Install Canabicultarr**. Set the port and SMTP details, then choose **Install and open**. The installer copies the app into your Applications folder and starts the embedded server. The installed application includes PHP, its dynamic libraries and the compiled frontend. It requires no terminal commands, Docker, development tools, or system PHP.
+
+Create the first administrator in the Desktop window, then open the activation email from the Mac that runs Canabicultarr. Once activated, use **Open Canabicultarr** to sign in. Closing the window leaves the server running. Click the app icon in the Dock or choose **File → New Window** to reopen the controls. Choose **Stop server** to leave the app open, or quit Canabicultarr to stop the server and close the app. Data and private documents persist in `~/Library/Application Support/Canabicultarr`.
+
+By default this command builds a local preview with an ad hoc signature. Its minimum macOS version depends on the PHP and libraries used to build the image.
+
+For a distributable disk image, install the Developer ID Application certificate and private key in the build Mac's keychain. Use Xcode with `notarytool` and store the Apple notary credentials in a keychain profile using `xcrun notarytool store-credentials`. Then build with the certificate name and profile:
+
+```sh
+CANABICULTARR_MACOS_SIGN_IDENTITY='Developer ID Application: Organization (TEAMID)' \
+CANABICULTARR_MACOS_NOTARY_PROFILE='canabicultarr-notary' \
+sh infrastructure/desktop/macos/build.sh
+```
+
+The script signs the bundled runtime and app, submits the disk image to Apple, attaches the notarization ticket, and checks it with Gatekeeper before writing the distribution artifact. Use both variables together. See [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+
+To verify the macOS package, run the smoke tests from an isolated copy of the app bundled in the disk image:
+
+```sh
+sh infrastructure/desktop/macos/test.sh
+# For a distributable image:
+CANABICULTARR_TEST_MAC_IMAGE="$PWD/.desktop-build/Canabicultarr-Desktop-mac-$(uname -m).dmg" \
+CANABICULTARR_TEST_MAC_NOTARIZED=1 sh infrastructure/desktop/macos/test.sh
+```
+
+To exercise mobile pairing and offline sync against the installed macOS preview, run this with a private IPv4 address assigned to the test Mac and Playwright Chromium available. The smoke test starts a disposable profile, SMTP fixture, and HTTPS listener on that address. Chromium trusts only the generated test certificate key for this run. The test does not change the system trust store.
+
+```sh
+CANABICULTARR_TEST_LAN_BROWSER_ADDRESS=192.168.1.40 sh infrastructure/desktop/macos/test.sh
+```
+
+Replace the example address with the test Mac’s address. The browser uses a mobile viewport and touch emulation. A separate phone is required to verify native installation, real certificate trust, camera access, and recovery after reboot.
+
+## Build the Debian-family Linux Desktop package
+
+Choose `linux/arm64` or `linux/amd64` as the build target:
+
+```sh
+docker build --platform linux/arm64 --output type=local,dest=.desktop-build -f infrastructure/desktop/linux/Dockerfile .
+sh infrastructure/desktop/linux/test.sh arm64
+# With Chromium and a test Docker host that exposes loopback ports:
+sh infrastructure/desktop/linux/test-browser.sh arm64
+```
+
+On a compatible graphical system, open the `.deb` in the system package installer, then launch **Canabicultarr** from the application menu. The launcher opens a local setup page in the default browser. Configure SMTP, then create the first administrator and confirm the activation link. The package includes PHP, its runtime libraries, the scheduler and the compiled web app. A Debian-compatible desktop with glibc 2.36 or later, a package installer and a default web browser is required.
+
+The Linux setup screen uses the same logo, palette and app icon as the web app. The Linux launcher binds to loopback and keeps instance data under the current user's XDG data directory.
+
+## Build the Windows x64 Desktop installer
+
+Build from the repository root on a Docker-enabled development machine:
+
+```sh
+docker build --platform linux/amd64 --output type=local,dest=.desktop-build -f infrastructure/desktop/windows/Dockerfile .
+```
+
+The build verifies the current NativePHP 8.5 archive against the publisher’s SHA-256. A digest mismatch aborts the build. To rebuild with the pinned PHP 8.5.13 archive, supply the previously verified ZIP via a BuildKit mount.
+
+```sh
+docker build --platform linux/amd64 --secret id=windows_php_archive,src=/path/to/verified/php-8.5.zip \
+  --output type=local,dest=.desktop-build -f infrastructure/desktop/windows/Dockerfile .
+```
+
+Open `Canabicultarr-Desktop-preview-win-x64.exe` from `.desktop-build/`. The installer adds Canabicultarr to the Start menu for the current user. The app opens a branded setup page in the default browser. Configure SMTP there before starting the local server, then create and activate the first administrator. PHP, SQLite and the compiled app come bundled with the installer. This preview is unsigned and native Windows acceptance is pending.
+
+Use **Stop server** in the Desktop setup page before updating or uninstalling. Open the newer installer to update, or remove Canabicultarr from **Settings → Apps → Installed apps**. Data and private documents live in `%LOCALAPPDATA%\Canabicultarr\Data`. Reinstalling and uninstalling preserve this directory.
+
+The installer and uninstaller block file changes while the Desktop launcher is running in the Windows session. An old setup URL left behind after a crash can be ignored.
+
+For a smoke test on a Docker host that can run Linux x64 executables, build the Wine image. The test runs the installer and uninstaller with an isolated profile and SMTP fixture. It checks the running-app guard, Start menu shortcut and data preservation:
+
+```sh
+docker build --platform linux/amd64 --target wine -t cana-windows-smoke:local -f infrastructure/desktop/windows/Dockerfile .
+sh infrastructure/desktop/windows/test-wine.sh
+```
+
+## Read the Desktop startup log
+
+Use **Save startup log** on macOS or **Download startup log** in the Windows and Linux setup window. The log records startup attempts, configuration failures, service exits, and clean shutdowns. Each entry includes a UTC timestamp and, when relevant, the service name. For example, `service-exited web` means the local web server stopped. Check whether the configured port is already in use if it happens during startup.
+
+The original log is `desktop-runtime.log` in the Desktop data directory. It keeps the most recent events within 256 KiB. Entries contain event and service names. Passwords, configuration values, request URLs, application content, and child process output are excluded. Desktop backup archives exclude the startup log.
+
+## Access Desktop over the local network
+
+1. Create and activate the first administrator on the computer that runs Canabicultarr.
+2. Open **Change settings → Network** on macOS or **Change settings → Local network HTTPS** on Windows and Linux. On macOS, enabling HTTPS fills the private address and certificate hostname with the Mac’s Bonjour name, such as `studio.local`. Keep that name or enter a private IPv4 address and a matching certificate hostname. A network name used for the listener must resolve to a private IPv4 address assigned to the same computer.
+3. Choose **Generate a local certificate**, then open **Trust the certificate**. The assistant offers the public certificate for desktop and Android and a configuration profile for iPhone or iPad. On macOS you can open the certificate locally or share either file through the system share menu. If you already have a valid certificate, select its PEM certificate chain and private key instead.
+4. Enable local network access, save, and start the app. Transfer the public certificate to each client you want to connect and explicitly add it to that device’s trusted certificates. Compare its SHA-256 fingerprint with the fingerprint shown in the assistant if your device displays it. On iPhone, install the downloaded profile in Settings, then enable full trust in **Settings → General → About → Certificate Trust Settings** after installing the profile. On macOS, choose **Approve on this Mac** and confirm the system authentication prompt. Desktop saves an SSL trust rule for the configured address in the current user’s trust settings. **Check TLS trust** verifies that the rule applies. If approval fails, open the exported authority in Keychain Access to review its SSL trust policy. On Android, use the device’s option to install a CA certificate. Menu labels vary by device. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
+5. On the same subnet, open the HTTPS address shown in the assistant and sign in.
+
+Use **Restore default name and certificate** to detect the computer’s network name, restore HTTPS port 8443, and generate a new certificate for that name. Use **Remove certificate from Desktop** to turn off LAN HTTPS and clear the certificate and key from the Desktop configuration. Generated files are removed from the profile. Imported PEM originals stay in their existing location. The retired local authority remains identifiable by its name and fingerprint for removal from client devices.
+
+The generated server certificate lasts 365 days. Choose **Replace the local certificate** to issue a replacement. That also creates a new public root certificate. Approve the new root on each client, then use **Trust the certificate → Remove a certificate** to match the previous authority by name or SHA-256 fingerprint and remove it on each device. To disconnect a phone from the account, remove its registration under **My account → Security → Mobile devices**. The server’s private key stays in the Desktop profile. Generated keys are excluded from Desktop backups.
+
+The Desktop **Open Canabicultarr** button opens the configured HTTPS address when LAN access is enabled. Otherwise, it opens the local web address.
+
+The installer leaves LAN access off by default. The service listens only on the configured private interface and accepts peers on its subnet. The PHP runtime and setup assistant continue to use loopback. The app leaves system firewall rules to the operating system. If a port or certificate error prevents startup, correct the HTTPS settings or turn off LAN access in the assistant. Restored profiles start with LAN access off.
+
+### Use a public certificate for Desktop
+
+Use a name from a domain you control, such as `desktop.example.com`, to open the PWA without importing a local certificate on each device. Choose a separate name and key pair for each installation. This setup uses your own DNS and certificate issuer.
+
+1. Configure the name in your LAN DNS resolver to point to the Desktop computer’s private IPv4 address. Check that the phone uses that resolver and resolves the name to the same address. A DHCP reservation can keep the address stable.
+2. Obtain a publicly trusted certificate for that name. ACME DNS-01 can issue and renew it through public DNS while the app stays private, so you can leave router port forwarding disabled. Set up renewal in your ACME client and use DNS credentials scoped to the challenge when possible. [Let’s Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
+3. In the Desktop network settings, enter the private IPv4 address or its LAN name as the listener, and enter the public DNS name as the **Certificate hostname**. Under **Custom PEM certificate**, select the full PEM certificate chain and its matching PEM private key. Give the Desktop user read access to those files and restrict access to the key. Enable LAN HTTPS and save.
+4. From the phone on the same subnet, open the Desktop HTTPS address, including its configured port. Check that the browser accepts it before installing or pairing the PWA. If you switch an existing installation from a local name to a public domain, sync pending changes on the old address first. The new address has separate browser storage and requires a new pairing.
+
+Keep the configured PEM paths stable when your ACME client renews the certificate. Desktop checks them at most once per minute when a new TLS connection arrives. If a renewal is incomplete or the new certificate names another host, Desktop keeps serving the current certificate until its expiration. Check the served expiration date after setting up renewal. Local certificate generation remains available for installations without a public domain.
+
+To check the generated certificate and HTTPS in isolation, build the Debian ARM64 package and run the following script.
+
+```sh
+sh infrastructure/desktop/linux/test-lan.sh
+```
+
+### Concurrent Desktop sessions
+
+Desktop runs a single PHP HTTP worker and SQLite in WAL mode. SQLite permits one writer at a time. Desktop starts explicit transactions in immediate mode so the configured busy timeout can absorb a short background write lock before a transaction reads its snapshot. [SQLite transaction modes](https://sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
+
+The isolated LAN test creates six independent HTTPS sessions for one fixture account. It holds a background write lock for 800 ms, then checks that the stock movement succeeds, repeated submissions use the original movement, and conflicting versions leave the stock total correct. It also verifies private downloads, runs SQLite’s integrity check, and checks the balance and ledger after restoring a backup. On preview 4 for Debian ARM64, the locked write took about 0.9 seconds. The highest request time across the other batches was 80 ms in the final run. These are observations for that fixture. Large documents, long requests and a sustained writer backlog increase wait times.
+
+## Update a Desktop installation
+
+Back up the Desktop profile and stop Canabicultarr before installing a newer build. On macOS, quit the installed app, open the new disk image and choose **Update and open**. On Debian, open the newer package with the system’s package installer. On Windows, open the newer Canabicultarr installer. The update uses the existing profile. The embedded server applies pending SQLite migrations at its next startup.
+
+For a local upgrade test, copy the previous preview artifacts into a separate directory before rebuilding. Set `CANABICULTARR_TEST_PREVIOUS_PREVIEW` to that directory when running the platform smoke test below. Use a path mounted into Docker for the Debian and Wine checks.
+
+```sh
+CANABICULTARR_TEST_PREVIOUS_PREVIEW="$PWD/.desktop-build/upgrade-baseline" sh infrastructure/desktop/macos/test.sh
+CANABICULTARR_TEST_PREVIOUS_PREVIEW="$PWD/.desktop-build/upgrade-baseline" sh infrastructure/desktop/linux/test.sh arm64
+CANABICULTARR_TEST_PREVIOUS_PREVIEW="$PWD/.desktop-build/upgrade-baseline" sh infrastructure/desktop/windows/test-wine.sh
+```
+
+These tests install the previous bundle in a disposable profile, create an active account and a private document, and put an existing migration back into its pending state. They apply the update and confirm the migration runs at startup, sign-in succeeds, and the document can still be downloaded.
+
+## Back up and restore a Desktop profile
+
+1. In the Desktop assistant, choose **Change settings** to stop the local server.
+2. Open the encrypted backup section and enter a password of at least 12 characters. Save the ZIP archive to a new file. Use a local APFS, NTFS, or Linux filesystem if the save dialog reports that it cannot publish a file on the selected volume.
+3. To recover on a fresh Desktop profile, choose **Restore backup** in the initial assistant, select the ZIP and enter its password. Then save and start the server. Sign in with the account from the backup.
+
+The archive encrypts SQLite, the application key and SMTP settings, and original private documents. It supports up to 8 GiB of uncompressed data and requires all documents to be stored on the local disk. The operation checks document checksums. Restore never replaces a configured profile. Keep the archive and its password separately. Docker backups use a different format.
+
+### Schedule Desktop backups
+
+In the Desktop assistant, open **Change settings → Automatic backups**. Choose daily or weekly, select an existing writable directory or keep the Desktop profile’s default backup folder, and choose how many archives to keep. Set an archive password on the first activation. The assistant seals it with the Desktop profile’s encryption key and never includes it in the exported settings. Keep the password separately so the archive can be restored on a different computer.
+
+The first backup runs when you start Canabicultarr. Further backups run after 24 hours or seven days from the last successful backup. If the app was closed when a backup became due, it runs after you reopen it. Backups run on the local server while you work. Failures are retried after one hour while the app is running. The assistant displays the last successful backup and whether the most recent attempt failed.
+
+Retention applies only to automatic archives for this profile in the selected folder. Other files and manual backups are preserved. The current archive password applies to future backups. A restored profile starts with automatic backups turned off until you configure them again.
+
+## Set up Gmail for Desktop account activation
+
+1. Turn on [2-Step Verification](https://support.google.com/accounts/answer/185839) in your Google Account.
+2. Open [Google App Passwords](https://myaccount.google.com/apppasswords), create one named **Canabicultarr**, and copy its 16-character value. Some managed accounts, security-key-only configurations and Advanced Protection accounts do not offer app passwords. See [Google’s app password help](https://support.google.com/accounts/answer/185833).
+3. In the installer select **Use Gmail**. The preset sets the SMTP server to `smtp.gmail.com` and port to `587` (STARTTLS). Enter your complete Gmail address in **Sender email** and **SMTP username**, then paste the app password into **SMTP password**. See [Gmail server settings](https://support.google.com/mail/answer/7104828).
+4. Continue from the setup screen and create the first administrator account. Open the activation email on the computer that hosts Canabicultarr because the Desktop link points to its local server.
+
+## Desktop and mobile acceptance
+
+### macOS Apple Silicon
+
+**Verified locally** — Built DMG, bundled runtime, account activation, encrypted backup and update in disposable profiles. Native AppKit driver verified server behavior after closing the window.
+
+**Remaining checks** — Signed and notarized distribution, ordinary installer click-through, and phone access through the host firewall.
+
+### Debian ARM64 and AMD64
+
+**Verified locally** — Installed packages without system PHP. Verified activation, update, retained data, and launcher shutdown. ARM64 also passed isolated HTTPS and concurrent-client tests.
+
+**Remaining checks** — Graphical installation on physical desktops and client trust across a real private network.
+
+### Windows x64
+
+**Verified locally** — NSIS install, update with pending migrations, running-app guard, restore, and uninstall exercised under Wine. Existing account and private documents stayed accessible after the update.
+
+**Remaining checks** — The same flows on native Windows, including firewall behavior.
+
+### Android and iOS PWA
+
+**Verified locally** — Production metadata, installation help and public offline fallback exercised in Chromium and WebKit. Native install prompt and recovery exercised in Chromium. A service worker update preserved the encrypted copy and queued actions through an offline reopen. A separate Chromium check closed and restarted the whole browser and unlocked a queued draft without a network.
+
+**Remaining checks** — Install from a physical Android browser and from Safari on iOS. Verify standalone launch, local HTTPS trust, camera, attachments, and recovery after restarting the phone.
+
+### Docker mobile synchronization
+
+**Verified locally** — The current production image passed over a trusted HTTPS proxy with PostgreSQL/TimescaleDB and Redis. The API verified account activation, pairing, replay, private attachments and gallery photos, fertilizer deduction, and offline library downloads. Chromium verified pairing through the interface, an encrypted copy, offline journal authoring, launch unlock, synchronization and revocation. The pairing and journal sync also passed with the same mobile emulation profile used for the macOS preview.
+
+**Remaining checks** — Repeat on physical phones using a trusted certificate and the target network.
+
+### Mobile synchronization
+
+**Verified locally** — Paired journal and plant downloads, planned plant creation, watering with transactional fertilizer deduction, maintenance with attachments, gallery photo uploads, encrypted library downloads, replay, and version conflicts passed on installed Debian ARM64 Desktop over trusted HTTPS. API checks passed on PostgreSQL/TimescaleDB and SQLite. Chromium verified interrupted requests, a stalled upload, retry on reconnect, scope invalidation, and conflict review. Chromium and WebKit verified offline reading and queueing. Mobile Chromium also paired, saved an encrypted copy, queued a journal note offline, and synchronized it exactly once against the installed macOS preview over HTTPS.
+
+**Remaining checks** — End-to-end tests on physical phones, native camera selection, and opening downloaded PDFs on mobile.
+
+### Run installation and offline checks
+
+Use the compiled frontend and the Playwright WebKit browser.
+
+```sh
+cd frontend
+PLAYWRIGHT_PWA_BROWSER=webkit npm run test:pwa:e2e
+```
+
+For the physical pass, use a disposable instance and a test account. Confirm local and custom ports, update with an existing profile, and check that an existing private file still opens. On the phone, open the HTTPS URL over the same network, validate trust, install from the browser, and launch from the Home Screen. Disconnect the network and reopen the PWA. Queue an action with a camera attachment, close the app, and restart the phone. Keep the phone offline while reopening the app from the Home Screen. Confirm the draft stays hidden until unlocked, then check its text, attachment name, and pending count. Reopen the app online, use the pending-actions prompt to unlock sync, then switch pages. Disconnect and reconnect during a send. Confirm one recorded action and one uploaded file. Open a saved PDF on the phone and verify access revocation on reconnect. Record the OS, browser version, package revision and outcome. See [phone installation](installation#install-on-a-phone).
 
 ## Repository map
 

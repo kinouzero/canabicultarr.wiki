@@ -1,6 +1,18 @@
 # Connect external sources
 
-Connection credentials belong in **Administration → Settings → Connections** or `.env`. The Integrations workspace manages source entities, imports and collection. Start by testing the saved connection, then import or bind only the records you need.
+You can track plants without connecting any devices. If you have a device, start with the place where you already see its readings.
+
+| What you have | Where to start |
+| --- | --- |
+| A device listed in Home Assistant | [Import the device and its channels](#home-assistant) |
+| An accessory in Homebridge | [Check the accessory list and import it](#homebridge) |
+| A nearby Bluetooth sensor | [Check Bluetooth compatibility on the host computer](#bluetooth-low-energy-ble) |
+| A device that sends readings to an MQTT broker | [Connect its topic](#mqtt) |
+| A device or script that sends data to a web address | [Set up HTTP](#http) |
+
+For a connected service, enter its sign-in details in **Administration → Settings → Connections**. Wait for the settings to save and test the connection. In **Integrations**, choose what to import. Then look for the first reading under **Monitoring → Measurements**. A successful sign-in alone only tells you the app can reach the service.
+
+If a field is locked, the person running the server set it in the configuration file. [Check a problem](#diagnose-a-source) · [Control equipment](#control-linked-equipment)
 
 Use **Search channels** and **Channel status** above an integration’s list to find connected channels by name, device, measurement type or provider reference where available. The filters apply to both views and all result pages. Bluetooth shows paired devices with at least one matching channel.
 
@@ -9,22 +21,33 @@ Use **Search channels** and **Channel status** above an integration’s list to 
 1. Configure the instance URL and a long-lived access token in Connections → Home Assistant.
 2. Enter the editable values, wait for the automatic save, then test the connection.
 3. Open **Integrations → Home Assistant**, browse devices and select the ones to import.
-4. Import each selected device with all its compatible numeric and boolean channels.
+4. Leave the channels you need turned on and select **Import devices**.
 5. Enable collection and inspect a first reading in Measurements.
 
 ![Home Assistant integration and collection status](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/integration.png)
 
 Configure the synchronization interval to match the source's reporting behavior. Optional event updates complement reconciliation. A connection can succeed while a particular entity has no valid numeric state; inspect its state and unit rather than assuming every imported entity produces measurements.
 
-The device picker groups channels by the provider’s physical device identity. It shows the device category, model, total channel count and a preview of up to five channels. Searching for one channel still imports its complete device. Choose up to ten devices across pages; the server expands their full channel lists, up to 1000 channels per import. The footer keeps the selection count and Import button visible.
+The device picker shows up to five channel names before you select a device. Select a device to see every compatible channel. New channels start selected. Turn off any you want to skip. Already linked channels stay in place. You can select up to ten devices across pages and import up to 1,000 channels at once.
 
 Partially imported devices can be imported again to add missing channels. Existing names, disabled states, history and manual hardware are preserved. In **Monitoring → Hardware → Measurement channels**, edit a channel to rename it or disable it in the Measurement tab. Home Assistant on/off states are collected as binary values. Homebridge textual identity/configuration characteristics are metadata rather than numeric measurement channels.
 
+### Missing devices and readings
+
+**Integrations → Home Assistant** and **Monitoring → Hardware** check the physical devices on the current page against the configured Home Assistant registry. This check is available to integration managers with unrestricted location access. Use Refresh to check again.
+
+- **Unavailable in Home Assistant** means the device is still registered but no entity currently reports a usable state. Check its connection. A failed registry query also leaves all devices intact.
+- **Missing from Home Assistant** means the registry no longer contains the device ID or any entities for it. Standalone entities without a physical device ID are excluded from this check.
+- Choose **Remove device** and review the total number of entities and affected plants. Canabicultarr rechecks the registry and local configuration before disconnecting all the device's channels, including paused channels and those outside the current page. It clears active assignments and controls and retires the hardware. Previous measurements and historical assignments remain available. No deletion is sent to Home Assistant. Shared sources and insufficient permissions prevent group removal.
+
+Removing an individual Home Assistant link hides its unconnected channel from location tiles until reimport or assignment of another source. After a hardware assignment, an unchanged REST state may predate the new placement. If the current assignment has no usable reading, polling checks the actual Home Assistant report time and may request a state refresh with `homeassistant.update_entity`. Retries are limited to once every five minutes per link version and placement. Only a genuine report since the assignment can supply the new placement. Older observations keep their original timestamps and locations.
+
 ## Homebridge
 
-Configure the Homebridge UI URL and username/password; the application obtains and refreshes its API token. Homebridge must expose accessories through its own Accessory Control configuration. If Homebridge UI's Accessories page is empty, fix that upstream before importing.
-
-Load devices from **Integrations → Homebridge**, import complete accessories and collect their channels. Multiple services on the same accessory share one hardware record. Authentication success alone does not prove accessory discovery is working. Check both discovery and collection results. Tuya devices can be exposed through Homebridge; there is no direct Tuya Cloud connector.
+1. Open **Accessories** in Homebridge itself. If it’s empty, check Accessory Control there first. Canabicultarr cannot import accessories that Homebridge doesn’t expose.
+2. In **Settings → Connections → Homebridge**, enter the Homebridge UI address, username, and password. The app renews the session automatically.
+3. Test the connection. Open **Integrations → Homebridge**, select an accessory, and turn off any channels you want to skip before importing. Multiple services on one accessory stay together.
+4. Check for readings in **Monitoring → Measurements**. For Tuya equipment, use its Homebridge accessory. There is no direct Tuya Cloud connector.
 
 ## MQTT
 
@@ -51,19 +74,58 @@ Use the source's documented payload and exact channel unit. Browser session cook
 
 ## Diagnose a source
 
-Open **Integrations → Diagnostics** to separate configuration, collection activity and reading age. This view reads recorded status without contacting providers. Follow the channel link to its history. A successful connection test validates a different boundary from a successful sample import.
+Open **Integrations → Diagnostics**. This page shows the last recorded results without sending device commands.
+
+1. The default **Issues first** sort puts sources that need attention at the top of the list across all pages. Turn on **Sources to check** to see only missing or old readings, disabled channels, and failed connections. The counter covers all your accessible sources, regardless of the list filters.
+2. Read the suggested next step on the source card and check when the last reading was received. Expand **Collection details** for additional timestamps. The incident button opens the latest usable reading and related alerts.
+3. Choose **Open integration** to search the integration for the sensor name. Check the device name if more than one channel matches. After making a correction, check for a newer reading.
+
+To find channels that have gone quiet, choose **Reading age → Active channels without recent readings**. This filter includes enabled sources with missing or stale readings. Paused sources and recent readings with unrelated errors stay out of the list.
+
+Open **Breakdown by integration and status** below the list to see counts by provider, configuration and reading age.
 
 ![Source diagnostics with collection and channel status](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/diagnostics.png)
 
 ## Control linked equipment
 
-The hardware list and record details show the integrations linked to each device. Supported power bindings expose explicit controls on compatible hardware, including lights, sockets, and fans. Configure manual mode or fixed on/off times where available. For imported hardware, the device’s integration is selected automatically and the command picker lists compatible controls from that device. For manually added hardware, select a compatible control from the chosen integration. Pumps support self-managed stopping, a timer or manual stopping. Pump activation and watering recording are separate actions. After starting a pump, you can close its controls without recording watering and start it again later. Recording the last activation is optional; confirm the actual fertilizer choice and volume if you record it. Timer/manual pumps still require stopping before another start. Auto-mode pumps also expose a manual Stop for their latest activation when the provider supports an off command; press-only button entities cannot be stopped. Manual light, socket, and fan commands remain available in automatic schedule mode and do not change its configured schedule.
+**These controls operate real equipment.** A chart opens history. On a switch tile, you can read the name and status without sending a command. Use **Turn on** or **Turn off** to request a specific state. On a pump tile, **Control** opens a dialog where you can choose an action. To inspect a device without operating it, open its hardware record.
 
-The server reads the state reported by the integration before sending an on/off command. When the requested state already matches, it sends no write. Otherwise it sends one write and confirms success only after the integration reports the requested state. Manual and timer pump starts and supported stops use the same verification. Starting a self-stopping pump requests a cycle, whose running state can be momentary. These actions operate real equipment. Read-only imports and diagnostics do not issue commands. Do not repeat an uncertain activation without checking the device's actual state. Schedule and control availability depend on the provider binding, enabled configuration and permissions; a manual inventory/hardware entry alone cannot be switched remotely.
+### Lights, sockets, and fans
 
-Imported writable on/off channels expose a clickable state tag on the Measurements page and a full clickable area on dashboard/plant tiles. A click requests the opposite of the displayed state; ordinary measurements keep their history, while binary state-only channels do not open statistics. Editing permission on the hardware is required. Provider write capability is refreshed during import/collection and checked again before each command. Read-only flags remain informational. Existing pump controls retain their configured stop mode and watering workflow; an unconfigured pump is not activated through a generic switch.
+1. Open **Monitoring → Hardware** and choose the device.
+2. Choose a compatible control. Imported hardware uses its existing integration and only offers commands for that device. A manually added item needs a compatible linked control.
+3. Choose manual control or fixed on/off times. You can still turn the device off manually in automatic mode. The next scheduled action remains in place.
+4. Open **Monitoring → Hardware → Schedules** to check the time zone, next command, and last automatic result.
 
-After a pump, light, socket, fan, or writable-channel command, mounted dashboard/plant tiles for that device refresh from the provider automatically. Only displayed channels are requested, in bounded batches; Homebridge characteristics share service reads. Two short follow-up reads handle delayed provider updates. Read failures keep the previous values and mark them stale; history continues to come from normal collection. No command is repeated as part of refreshing.
+### Pumps
+
+If Home Assistant lists your pump as a water valve, import it from **Integrations → Home Assistant**. Import again to add a valve channel that was previously missing. When the device has one controllable valve, Canabicultarr links it in **Auto** mode. Import never starts a pump. If the device has several valves, use **Monitoring → Hardware → Configure pump** to choose the right output. Changing or removing a control is respected on subsequent imports.
+
+If Home Assistant exposes the pump as a switch, import the device and change its category to **Pump** in **Monitoring → Hardware**. When the device has a single available switch and its channel is enabled, Canabicultarr selects it in **Auto** mode. This saves the link without running the pump. If the pump does not stop itself, choose **Timer** or **Manual** before starting it. For multiple outputs, select the correct one yourself.
+
+Already attached a pump but cannot see its button? Run a collection in **Integrations → Home Assistant**. If the previous version could not read the valve, the first successful poll can restore its control without removing the plant assignment. Check **Monitoring → Hardware → Configure pump** if the control is still missing.
+
+Use the pump button on the integration card, in Hardware, or on its status tile. Choose **Stop** to close the valve even if it was opened outside Canabicultarr. **Start** works without a plant. To record a watering, select a linked plant before starting, then confirm the watering separately. Operating the device alone creates no watering record.
+
+Only valves that support both opening and closing are offered. Gas valves are excluded. Open and closed readings appear as on and off.
+
+Choose how the pump stops before starting it. A self-stopping pump manages its own cycle. A timer stops the pump after the selected interval. In manual mode use **Stop**. A self-stopping pump also offers **Stop** if the connected service supports it. A press-only button cannot issue a stop command.
+
+If the pump is linked to one eligible plant, the app selects it for you. If there are no direct plant links, choose a plant in the assigned space. Recording watering is optional. Closing the form does not stop the pump. If you record watering, check what was actually used before saving. Timer and manual pumps must stop before another start.
+
+### Check the result
+
+For explicit on/off commands, the app checks the reported state first. If it already matches, nothing is sent. Otherwise the app sends one command and checks the reported result. A self-stopping pump may run only briefly.
+
+Open **Monitoring → Hardware**, choose a device, then expand **Command history**. Each row shows when a request ran, what triggered it, the requested state, and what the integration actually reported. Opening the history does not send a command.
+
+- **Confirmed** includes cases where the device was already in the requested state.
+- **Sent** means a self-stopping pump received a start request through its integration. The app cannot verify the final state.
+- **Unconfirmed** means the integration reported a different state or did not return a reliable result.
+
+History follows your location permissions, including where the device was assigned at the time. Older records without assignment information are visible only to users with access to all locations. An unknown state means no final reading was saved.
+
+Visible tiles refresh automatically. If the state is uncertain, check the physical device before trying again. A failed refresh can leave the old value visible with a warning. Read-only channels cannot switch devices.
 
 ## Bluetooth Low Energy (BLE)
 
@@ -151,3 +213,9 @@ Discovery, management and reading require `integrations.manage` and unrestricted
 Radio addresses are encrypted at rest and are never returned in list/discovery/status results or logged. Standard GATT provides no measurement-quality flag, so readings have unknown quality. Air humidity, substrate humidity and battery remain different measurement natures. A representative physical device and Linux host still require acceptance testing.
 
 Use the view controls to switch between cards and a table. The header checkbox selects visible integration records for batch removal. MQTT and HTTP sources with stored measurements retain their history and can be paused or revoked instead.
+
+## Check when a source went offline
+
+In **Integrations → Diagnostics**, use the clock on the source card to open **Interruptions and recoveries**. The list shows the start, the recovery time or **Ongoing**, and the number of recorded failures. Repeated failures stay together until recovery. The list uses categories so private provider responses stay out of the history.
+
+The scheduler checks for silent channels and unavailable credentials every five minutes. Opening the history reads existing records without sending a command to a device.

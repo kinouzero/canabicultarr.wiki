@@ -1,20 +1,99 @@
 # Install Canabicultarr
 
-A standard installation runs one application container plus PostgreSQL with TimescaleDB and Redis. RustFS is optional; you can use local private storage or another S3-compatible service. Use Docker with the Compose plugin. The frontend uses MIT-licensed Naive UI and requires no license key.
+- **On your own computer** — [Use the Desktop installer](https://github.com/kinouzero/canabicultarr/wiki/desktop). It includes a setup assistant for Mac, Windows, and Linux.
+- **On a phone** — [Open an existing installation](#install-on-a-phone).
+- **On a server** — [Use Docker Compose](#prepare-configuration). Already installed? [Look up a setting](#required-and-optional-variables) or [update and back up your installation](https://github.com/kinouzero/canabicultarr/wiki/deployment).
+
+## Install on a phone
+
+Your phone uses the same records as your computer. For Desktop, [enable phone access](https://github.com/kinouzero/canabicultarr/wiki/desktop#connect-a-phone) first. If someone else runs the app, ask them for its HTTPS address.
+
+Open that address in the phone’s browser. For a local installation, join the same network. Check that you see the sign-in page without a certificate warning.
+
+- **iPhone or iPad** — In Safari, choose **Share → Add to Home Screen** and enable **Open as Web App** when offered. [Apple’s instructions](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)
+- **Android** — In the browser menu, choose **Install app** or **Add to Home Screen**. [Chrome instructions](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en)
+
+Open the new icon and sign in with your existing account. You can also keep using the browser.
+
+**Going offline?** While connected, [pair the phone](https://github.com/kinouzero/canabicultarr/wiki/accounts#pair-a-phone) and [save an offline copy](https://github.com/kinouzero/canabicultarr/wiki/accounts#save-sites-and-plants-for-offline-use). The icon alone doesn’t save your records. Device commands require a live connection.
 
 ## Prepare configuration
 
-Run commands from the repository root. Start with the shared example and edit its values locally:
+### Get the server files
+
+Use this route if you manage a server. You need Docker with the Compose plugin, a shell, and either an outgoing mail service or an existing sign-in provider. The included configuration runs the app, database, and Redis. Files are stored locally by default.
+
+Download and extract **Source code (zip)** from the [release you want to install](https://github.com/kinouzero/canabicultarr/releases). Open a terminal in the folder containing `compose.yaml` and `scripts/`. For a **new** installation only, make a private copy of the settings file.
 
 ```sh
 cp .env.example .env
 ```
 
-Set a strong `DB_PASSWORD` in root `.env`. Set `APP_URL` to the actual browser-facing URL, including the public port when required. The default is `http://localhost:8420`. Keep this private file out of Git.
+Open `.env` in a text editor. Show hidden files if necessary. Keep this file private and preserve it across upgrades.
 
-The root `.env` is the only configuration file: Compose reads it for interpolation and passes it to Laravel. Bootstrap creates a local `backend/.env` symlink to `../.env` for direct Artisan commands. Edit the root file, not a separate backend copy. The private file is excluded from Git and Docker builds, and is never loaded into the frontend bundle.
+1. Replace the sample **DB_PASSWORD** with a strong, unique password.
+2. Set **APP_URL** to the address people will use, including the port if necessary. Keep the example for a local test on this computer. Links sent by email use this address.
+3. Leave **APP_KEY** empty on the first install. The setup script generates it. Back it up with your data.
+4. Configure one sign-in method below **before starting the app**. Leave the other defaults alone for now.
 
-Compose's explicit runtime entries take precedence for the public URL and development-mode switches. PostgreSQL and Redis connection details come from the shared environment file. Acceptance tests generate a temporary configuration from `.env.example` and use isolated settings and volumes without loading the private deployment file.
+### Choose how to sign in
+
+**Email and password** — Remove the leading `#` from the mail settings you use and fill in the values from your mail provider. Gmail users can [create an app password](https://github.com/kinouzero/canabicultarr/wiki/desktop#if-you-use-gmail).
+
+| Variable | Value to supply |
+| --- | --- |
+| `MAIL_MAILER` | `smtp` for SMTP delivery |
+| `MAIL_HOST` | Your provider's SMTP host |
+| `MAIL_PORT` | Optional; defaults to `587`, use `465` for implicit TLS |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credentials only if your SMTP server requires authentication |
+| `MAIL_FROM_ADDRESS` | A permitted sender address |
+| `MAIL_FROM_NAME` | Optional; defaults to `APP_NAME` |
+
+SMTP security follows the port: 465 uses implicit TLS; other ports negotiate STARTTLS when advertised (normally 587). There is no separate SMTP URL or scheme to configure. The `log` mailer does not deliver activation messages. Recreate the app after changing environment configuration.
+
+**Existing sign-in provider** — Configure OpenID Connect (OIDC) in `.env` using `OIDC_ENABLED=true`, the provider's `OIDC_ISSUER`, client ID/secret and `OIDC_REDIRECT_URI`. Use your public address followed by `/api/v1/auth/oidc/callback` as the callback. Configure the provider to supply a verified email address and test a complete sign-in afterward. See [provider examples](#generic-oidc-providers).
+
+## Pull and start
+
+```sh
+sh scripts/bootstrap.sh
+docker compose up -d
+docker compose ps
+```
+
+Wait for the app to become healthy. The first start can take a few minutes while the database is prepared. If a service keeps restarting, [check its logs](https://github.com/kinouzero/canabicultarr/wiki/deployment#check-health-and-logs) before continuing.
+
+## Create the first administrator
+
+Run this command in the same folder to print a private, one-time setup code.
+
+```sh
+docker compose exec app php artisan app:setup-token
+```
+
+1. Open your **APP_URL** in a browser. For a local test use [http://localhost:8420](http://localhost:8420).
+2. Enter the code on the setup screen. Choose local credentials or your configured sign-in provider.
+3. For a local account, open the activation email and follow the link. If the link points to localhost, open it on the computer running the app.
+4. Sign in. When the dashboard opens, [create your first plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started).
+
+Only this initial setup grants administrator access automatically. OIDC setup requires a verified email, issuer, and subject. Public registration starts off. To invite others, see [accounts and access](https://github.com/kinouzero/canabicultarr/wiki/accounts#manage-users).
+
+## Server reference
+
+You can stop here if your dashboard works. The sections below cover advanced configuration.
+
+- [Variables and defaults](#required-and-optional-variables)
+- [Change settings after installation](#choose-configuration-ownership)
+- [Optional file storage](#optional-rustfs)
+- [Sign-in providers](#generic-oidc-providers)
+
+The root `.env` is shared by Compose and Laravel. Bootstrap links `backend/.env` to it for direct Artisan commands. Compose explicitly sets the public URL and development switches. The private file stays out of Git, Docker builds, and the frontend bundle.
+
+Bootstrap validates Compose, pulls the pinned GHCR image and generates `APP_KEY` only when missing. On normal container startup, `app:initialize` waits for the database and applies pending migrations before Supervisor starts the web server or workers. Migration-lock contention is retried; a failed migration stops startup instead of leaving background processes running against missing tables. Keep the original application key: encrypted configuration depends on it.
+
+If migrations are managed separately, set `APP_AUTO_MIGRATE=false`, run `docker compose run --rm --no-deps app php artisan migrate --force --no-interaction` after the database is ready, then start the app. One-off Artisan commands bypass automatic initialization.
+
+Open `http://localhost:8420`, or your configured URL. For public access, terminate HTTPS at your reverse proxy, forward to the app's published port and keep the configured public URL consistent. Configure secure session cookies for HTTPS. Do not expose PostgreSQL or Redis publicly. The Compose service is named `redis`; `REDIS_IMAGE` optionally selects another Redis-compatible image and `REDIS_VOLUME_NAME` preserves an existing deployment volume. Changing an image must respect the server’s data-format compatibility; it does not convert stored data.
 
 ## Required and optional variables
 
@@ -41,12 +120,14 @@ These connection settings are environment configuration, not fields configured t
 | Variables | Behavior when omitted |
 | --- | --- |
 | `APP_PORT` | `8420` on the host, forwarding to `8420` in the app container. |
+| `APP_TRUSTED_PROXIES` | Empty. For HTTPS terminated by a reverse proxy, list the proxy's IP addresses or CIDRs so pairing can recognize forwarded HTTPS. Configure that proxy to overwrite `X-Forwarded-Proto`. |
 | `DB_PORT` | `5432` for PostgreSQL. |
 | `REDIS_PORT` | `6379`. |
 | `S3_CONSOLE_PORT` | `9001`, bound to loopback. |
 | `APP_IMAGE` | Use the versioned GHCR image pinned in Compose. Set this variable to override it. |
 | `APP_ENV`, `APP_DEBUG` | `production`, `false`. |
 | `APP_NAME` | Framework fallback `Laravel`; the example explicitly supplies `Canabicultarr`. |
+| `TZ` | Optional IANA time zone, such as `Europe/Paris` or `America/Toronto`. The default is `UTC`. Recreate the application container to apply changes. |
 | `APP_LOCALE`, `APP_FALLBACK_LOCALE`, `APP_FAKER_LOCALE` | `en`, `en`, `en_US`. The faker locale affects test/demo data. |
 | `APP_MAINTENANCE_DRIVER`, `APP_MAINTENANCE_STORE` | `file`, `database`; the store matters only for cache-based maintenance. |
 | `APP_AUTO_MIGRATE` | Image default `true`; set `false` only for a separately managed migration rollout. |
@@ -61,6 +142,7 @@ These connection settings are environment configuration, not fields configured t
 | `LOG_CHANNEL`, `LOG_LEVEL` | Framework defaults `stack`, `debug`; the example intentionally uses container-friendly `stderr`, `info`. |
 | `LOG_STACK`, `LOG_DEPRECATIONS_CHANNEL` | `single`, no deprecation log channel. |
 | `AUTH_LOCAL_ENABLED`, `AUTH_REGISTRATION_ENABLED` | `true`, `false`, unless changed through the UI. |
+| `AUTH_PASSKEYS_ENABLED` | `true`; available at the configured HTTPS hostname or localhost. |
 | `PASSWORD_RECOVERY_ENABLED` | `false`; enabling it also needs working email and a trusted `PASSWORD_RECOVERY_URL`. |
 | `DOCUMENTS_DISK` | Private local `documents`, unless changed through the UI. |
 | `BLUETOOTH_ENABLED`, `BLUETOOTH_TRANSPORT`, `BLUETOOTH_ADAPTER` | `false`, `auto`, `hci0`. |
@@ -72,57 +154,18 @@ These connection settings are environment configuration, not fields configured t
 
 Connections may be configured in the UI instead of the environment. Their credentials are not required to start an installation that does not use them.
 
-| Feature | Values to configure | Optional overrides |
-| --- | --- | --- |
-| SMTP email | `MAIL_MAILER=smtp`, server and permitted sender; username/password if required by the provider. Local account activation needs real email delivery. | `MAIL_PORT=587`, `MAIL_FROM_NAME` from `APP_NAME`. Default mailer is `log`, which sends nothing. |
-| OIDC | Enable it and supply issuer, client ID and confidential client secret. | Callback defaults to `APP_URL/api/v1/auth/oidc/callback`; display name/icon can be managed in the UI. |
-| S3 storage | Bucket and access credentials; a custom endpoint for RustFS or another compatible service. | Region defaults to `us-east-1`; path-style addressing defaults to `false`. |
-| Bundled RustFS | Enable the `storage` Compose profile and supply `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. | It is disabled when the profile is not selected. |
-| Home Assistant | URL and long-lived access token. | Synchronization enabled, interval `60` seconds, events disabled. |
-| Homebridge | UI URL, username and password. | Synchronization enabled, interval `60` seconds, events disabled. |
-| MQTT | Enable it and supply a broker host; credentials if required by that broker. | Port `8883`, TLS `true`, system certificate trust. |
-| Webhooks | Receiver URL; token if required by the receiver. | Format `generic`; internal destination allowlist empty. Topic and Apprise settings depend on the receiver. |
-| Web Push | VAPID public/private keys and contact URI. | Built-in trusted push-service hosts are used unless overridden. |
-| Native Bluetooth relay | Relay URL and authentication token. | HTTPS required by default; custom CA optional. |
-
-## Pull and start
-
-```sh
-sh scripts/bootstrap.sh
-docker compose up -d
-docker compose ps
-```
-
-Bootstrap validates Compose, pulls the pinned GHCR image and generates `APP_KEY` only when missing. On normal container startup, `app:initialize` waits for the database and applies pending migrations before Supervisor starts the web server or workers. Migration-lock contention is retried; a failed migration stops startup instead of leaving background processes running against missing tables. Keep the original application key: encrypted configuration depends on it.
-
-If migrations are managed separately, set `APP_AUTO_MIGRATE=false`, run `docker compose run --rm --no-deps app php artisan migrate --force --no-interaction` after the database is ready, then start the app. One-off Artisan commands bypass automatic initialization.
-
-Open `http://localhost:8420`, or your configured URL. For public access, terminate HTTPS at your reverse proxy, forward to the app's published port and keep the configured public URL consistent. Configure secure session cookies for HTTPS. Do not expose PostgreSQL or Redis publicly. The Compose service is named `redis`; `REDIS_IMAGE` optionally selects another Redis-compatible image and `REDIS_VOLUME_NAME` preserves an existing deployment volume. Changing an image must respect the server’s data-format compatibility; it does not convert stored data.
-
-## Create the first administrator
-
-Before local account setup, configure working email delivery and a trusted `APP_URL`. On a new instance, set these in `.env` before starting setup:
-
-| Variable | Value to supply |
+| Feature | Setup and defaults |
 | --- | --- |
-| `MAIL_MAILER` | `smtp` for SMTP delivery |
-| `MAIL_HOST` | Your provider's SMTP host |
-| `MAIL_PORT` | Optional; defaults to `587`, use `465` for implicit TLS |
-| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credentials only if your SMTP server requires authentication |
-| `MAIL_FROM_ADDRESS` | A permitted sender address |
-| `MAIL_FROM_NAME` | Optional; defaults to `APP_NAME` |
-
-SMTP security follows the port: 465 uses implicit TLS; other ports negotiate STARTTLS when advertised (normally 587). There is no separate SMTP URL or scheme to configure. The `log` mailer does not deliver activation messages. Recreate the app after changing environment configuration.
-
-Alternatively, configure OIDC in `.env` using `OIDC_ENABLED=true`, the provider's `OIDC_ISSUER`, client ID/secret and `OIDC_REDIRECT_URI`. The callback must be your public `/api/v1/auth/oidc/callback` URL. These variables are provider-independent; Authentik remains a supported OIDC provider. Configure the provider to supply a verified email address; the complete sign-in still needs an interactive check.
-
-```sh
-docker compose exec app php artisan app:setup-token
-```
-
-Enter the one-time token on the initial setup screen. Choose local credentials or configured OIDC. A local account must follow the activation email before signing in. OIDC bootstrap requires a validated issuer, subject and `email_verified: true`. This token-protected first-user flow is the only automatic administrator assignment.
-
-After setup, use **Administration → Users** for accounts and profiles. Public registration defaults to off. See [accounts](https://github.com/kinouzero/canabicultarr/wiki/accounts) for registration, activation and password recovery.
+| **SMTP email** | For activation emails, set `MAIL_MAILER=smtp`, a server, and an approved sender. Supply credentials if required. The port defaults to `587` and `MAIL_FROM_NAME` uses `APP_NAME`. The default `log` mailer sends nothing. |
+| **OIDC** | Enable it and supply issuer, client ID and confidential client secret. Callback defaults to `APP_URL/api/v1/auth/oidc/callback`. You can edit the name and icon in the app. |
+| **S3 storage** | Supply the bucket and credentials. For RustFS or another compatible service, add its endpoint. The default region is `us-east-1` and path-style addressing defaults to `false`. |
+| **Bundled RustFS** | Enable the `storage` Compose profile and supply `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. It is disabled when the profile is not selected. |
+| **Home Assistant** | URL and long-lived access token. Synchronization enabled, interval `60` seconds, events disabled. |
+| **Homebridge** | UI URL, username and password. Synchronization enabled, interval `60` seconds, events disabled. |
+| **MQTT** | Enable MQTT and supply a broker host and any required credentials. Port `8883`, TLS `true`, system certificate trust. |
+| **Webhooks** | Supply the receiver URL and any required token. The default format is `generic` and the internal destination allowlist starts empty. Topic and Apprise settings depend on the receiver. |
+| **Web Push** | VAPID public/private keys and contact URI. Built-in trusted push-service hosts are used unless overridden. |
+| **Native Bluetooth relay** | Relay URL and authentication token. HTTPS is required by default. A custom CA is optional. |
 
 ## Choose configuration ownership
 
@@ -150,7 +193,7 @@ Create a private bucket using the storage service's console, which is bound to l
 
 For updates, backups and startup failures, see [operations](https://github.com/kinouzero/canabicultarr/wiki/deployment). For live source development, use the separate [development override](https://github.com/kinouzero/canabicultarr/wiki/local-development).
 
-### Generic OIDC providers
+## Generic OIDC providers
 
 Use the exact issuer from the provider's discovery document, including any trailing slash. Configure a confidential Authorization Code client with the callback `APP_URL/api/v1/auth/oidc/callback` and the `openid profile email` scopes. Standard client-secret Basic/Post authentication is discovered automatically. Asymmetric RSA, ECDSA and EdDSA signatures are accepted; unsigned and HMAC tokens are excluded. Issuer, audience, nonce, signature and verified-email rules remain enforced.
 

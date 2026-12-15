@@ -1,36 +1,49 @@
-# Canabicultarr handbook
+# Welcome to Canabicultarr
 
-Canabicultarr connects individual plant records, locations, stock and environmental measurements. Use this handbook to install the application, carry out daily work and administer an instance. Screenshots show fictional records in an isolated demonstration instance. Available controls depend on your permissions and configuration.
+Canabicultarr keeps a record for each plant. Open its card to see where it is, what you last did, and what needs attention next. You can start with one plant and add photos, supplies, or sensors later.
 
-## Choose a guide
+## Where do I start?
 
-| Your task | Guide |
+| My situation | What to do |
 | --- | --- |
-| Install a new instance and create its administrator | [Installation](https://github.com/kinouzero/canabicultarr/wiki/installation) |
-| Find records, use filters and work from a phone | [Navigation and dashboard](https://github.com/kinouzero/canabicultarr/wiki/application-navigation) |
-| Create a strain, track a plant and record care | [Plants and strains](https://github.com/kinouzero/canabicultarr/wiki/plants) |
-| Configure stages, branches, durations and planned actions | [Lifecycle](https://github.com/kinouzero/canabicultarr/wiki/lifecycle) |
-| Organize sites, rooms and zones | [Locations](https://github.com/kinouzero/canabicultarr/wiki/locations) |
-| Declare hardware and inspect its readings | [Hardware and measurements](https://github.com/kinouzero/canabicultarr/wiki/measurements) |
-| Connect Home Assistant, Homebridge, MQTT, HTTP or standard BLE sensors | [Integrations](https://github.com/kinouzero/canabicultarr/wiki/integrations) |
-| Receive alerts and inspect notification deliveries | [Alerts and journal](https://github.com/kinouzero/canabicultarr/wiki/notifications) |
-| Manage supplies, pots and storage locations | [Inventory](https://github.com/kinouzero/canabicultarr/wiki/inventory) |
-| Upload, preview and organize files and photos | [Files and photos](https://github.com/kinouzero/canabicultarr/wiki/documents) |
-| Manage your account, users and access profiles | [Accounts and access](https://github.com/kinouzero/canabicultarr/wiki/accounts) |
-| Configure appearance, catalogs, connections and retention | [Settings](https://github.com/kinouzero/canabicultarr/wiki/settings) |
-| Back up, update or troubleshoot an installation | [Operations](https://github.com/kinouzero/canabicultarr/wiki/deployment) |
-| Develop, build and run focused checks | [Development](https://github.com/kinouzero/canabicultarr/wiki/local-development) |
-| Understand the data and module boundaries | [Architecture](https://github.com/kinouzero/canabicultarr/wiki/architecture) |
-| Integrate with the application API | [API reference](https://github.com/kinouzero/canabicultarr/wiki/api), [OpenAPI](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/openapi.yaml) |
+| Someone gave me a web address | Open it in your browser and sign in. If you need an account, see [registration and recovery](https://github.com/kinouzero/canabicultarr/wiki/accounts#registration-and-recovery). |
+| I want to run the app on my computer | [Install Desktop](https://github.com/kinouzero/canabicultarr/wiki/desktop) on a Mac, Windows PC, or Debian-based Linux computer. The installer includes the software you need. |
+| I want to use my phone | [Connect to an existing installation](https://github.com/kinouzero/canabicultarr/wiki/installation#install-on-a-phone). Keep the computer running while you use the app. |
+| I manage a server with Docker | [Install with Docker Compose](https://github.com/kinouzero/canabicultarr/wiki/installation#prepare-configuration). |
+| I am already signed in | [Create your first plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started). |
 
-## Your first workflow
+**Already have records?** Use the address of the installation where you created them. A fresh Desktop installation starts with a separate collection.
 
-After installation, create a site and its rooms/zones, add a strain, then create a plant from that strain. Hardware and integrations are optional: manual plant tracking works without them. Add stock items if you want care actions to record consumption. Configure alert rules and delivery channels separately; importing a sensor does not enable notifications or device automation.
+## What will I see?
 
-![Dashboard with site selection, counters and grouped plant cards](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard.png)
+![Dashboard with a site selector, plant counts and cards grouped by location](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard.png)
 
-The dashboard is the daily entry point. The guides explain individual workflows in more detail.
+Choose a site at the top. **Active plants** shows work in progress. **Awaiting sowing** shows plans. **Actions due** narrows the list to plants that need attention. Screenshots show sample records. Some buttons may look different in your version.
 
-## Release scope
+## Find a task
 
-The application is deployed with Docker and supports server-connected use from desktop and mobile browsers. The PWA provides a limited offline fallback; full offline editing, bidirectional synchronization and standalone Desktop installers are not included. Physical Bluetooth and mobile-device behavior depend on the host, browser and hardware and require verification on your installation.
+- **Plan my day** — [See upcoming actions](https://github.com/kinouzero/canabicultarr/wiki/application-navigation#plan-upcoming-work) or [update several plants](https://github.com/kinouzero/canabicultarr/wiki/application-navigation#apply-actions-to-several-plants).
+- **Update a record** — [Move a plant](https://github.com/kinouzero/canabicultarr/wiki/locations#move-a-record), [record watering](https://github.com/kinouzero/canabicultarr/wiki/plants#record-watering), or [add photos](https://github.com/kinouzero/canabicultarr/wiki/documents#manage-record-galleries).
+- **Check supplies** — [Enter stock and correct a count](https://github.com/kinouzero/canabicultarr/wiki/inventory).
+- **Use a sensor** — [Connect a device](https://github.com/kinouzero/canabicultarr/wiki/integrations), [read a chart](https://github.com/kinouzero/canabicultarr/wiki/measurements), or [set an alert](https://github.com/kinouzero/canabicultarr/wiki/notifications).
+- **Manage access** — [Change my preferences](https://github.com/kinouzero/canabicultarr/wiki/accounts), [manage users](https://github.com/kinouzero/canabicultarr/wiki/accounts#manage-users), or [review settings](https://github.com/kinouzero/canabicultarr/wiki/settings).
+
+## Troubleshooting
+
+| What I see | First thing to check |
+| --- | --- |
+| No activation email | [Desktop email setup](https://github.com/kinouzero/canabicultarr/wiki/desktop#troubleshooting) or [Docker mail settings](https://github.com/kinouzero/canabicultarr/wiki/installation#create-the-first-administrator) |
+| The dashboard is empty | [Find a missing plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started#where-is-my-plant) |
+| A menu or button is missing | [Check access and plant stage](https://github.com/kinouzero/canabicultarr/wiki/application-navigation#missing-controls) |
+| My phone cannot connect | [Check the address and certificate](https://github.com/kinouzero/canabicultarr/wiki/desktop#connect-a-phone) |
+| A value is old or missing | [Check the last reading](https://github.com/kinouzero/canabicultarr/wiki/measurements#understand-old-or-missing-data) |
+
+For backups and updates, follow the instructions for [Desktop](https://github.com/kinouzero/canabicultarr/wiki/desktop#keep-a-backup) or [Docker](https://github.com/kinouzero/canabicultarr/wiki/deployment).
+
+## About the screenshots
+
+Meet **Marie Jane**, the fictional owner of the collection in this guide. Her two example strains are **Citrus Dawn CBD** and **Velvet Berry CBD**. The names, CBD percentages, and sensor readings are fictional.
+
+The photos illustrate the app and do not identify the example strains. All three are available under CC0 on Wikimedia Commons.
+
+[Hemp leaves](https://commons.wikimedia.org/wiki/File:Cannabis-leaf-hemp.jpg) · [Young plant](https://commons.wikimedia.org/wiki/File:Alcapulco_Gold_Young_Plant.jpg) · [Flower](https://commons.wikimedia.org/wiki/File:Cannabis_bloom.JPG)

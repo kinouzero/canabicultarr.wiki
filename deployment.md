@@ -1,4 +1,8 @@
-# Operate an instance
+# Manage a Docker installation
+
+**Using Desktop?** Follow [Desktop backups and updates](https://github.com/kinouzero/canabicultarr/wiki/desktop#keep-a-backup). Desktop and Docker use different backup formats.
+
+[Check startup](#check-health-and-logs) · [Update](#update-safely) · [Back up and restore](#back-up-and-restore) · [Troubleshooting](#troubleshooting)
 
 The production Compose file runs the interface, API, scheduler, queue worker and optional MQTT receiver in one supervised `app` service. PostgreSQL and Redis are separate. The optional `storage` profile adds RustFS. Use `compose.dev.yaml` only for development.
 
@@ -50,17 +54,17 @@ The application can create an encrypted backup of PostgreSQL, the effective runt
 
 On a trusted machine with [age](https://github.com/FiloSottile/age), create a recovery identity with `age-keygen -o canabicultarr-recovery.key`. Save the private file separately from the server and the backups. Set the public recipient (starts with `age1`) in the application's `.env`.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `BACKUP_ENABLED` | `false` | Enable the scheduler entry. The application scheduler must be running. |
-| `BACKUP_RECIPIENT` | Required | Public age recipient. It is also required for manual backups. |
-| `BACKUP_FREQUENCY` | `daily` | Use `daily` or `weekly`. |
-| `BACKUP_DAY` | `0` | Weekly day, Sunday (0) through Saturday (6). |
-| `BACKUP_TIME` | `02:00` | Time in 24-hour HH:MM format. |
-| `BACKUP_TIMEZONE` | `UTC` | IANA timezone, for example `Europe/Paris`. |
-| `BACKUP_KEEP` | `14` | Number of successful archives retained in the chosen directory. |
-| `BACKUP_PATH` | `/var/www/html/storage/app/backups` | Private, writable destination in the app container. |
-| `BACKUP_CONFIG_FILE` | Unset | Optional extra dotenv file, mounted read-only and readable by the app worker. |
+| Variable | Purpose and default |
+| --- | --- |
+| `BACKUP_ENABLED` | Enable the scheduler entry. The application scheduler must be running. Defaults to `false`. |
+| `BACKUP_RECIPIENT` | Public age recipient **required** for both scheduled and manual backups. |
+| `BACKUP_FREQUENCY` | Use `daily` or `weekly`. Defaults to `daily`. |
+| `BACKUP_DAY` | Weekly day, Sunday (0) through Saturday (6). Defaults to `0`. |
+| `BACKUP_TIME` | Time in 24-hour HH:MM format. Defaults to `02:00`. |
+| `BACKUP_TIMEZONE` | IANA timezone, for example `Europe/Paris`. Defaults to `UTC`. |
+| `BACKUP_KEEP` | Number of successful archives retained in the chosen directory. Defaults to `14`. |
+| `BACKUP_PATH` | Private, writable destination in the app container. Defaults to `/var/www/html/storage/app/backups`. |
+| `BACKUP_CONFIG_FILE` | Optional extra dotenv file, mounted read-only and readable by the app worker. Unset by default. |
 
 The application records variables documented in `.env.example` in an encrypted `runtime-config.json`. To capture your original deployment dotenv file as well, mount it read-only and set `BACKUP_CONFIG_FILE` to its container path. The archive then includes it as `instance.env`. Keep any other deployment files, such as Compose overrides or TLS certificates, with your infrastructure backups.
 
@@ -74,6 +78,8 @@ docker compose logs app
 ```
 
 A failed backup leaves the previous successful archives in place. A completed archive is published atomically before retention is applied. The scheduler uses wall-clock time, so a missed run while the app is stopped can be replaced with a manual backup.
+
+During a backup, the worker stages unencrypted files in a private temporary directory. If the process stops abruptly, leave the matching `.tar.age.part` file in place. The next run locks the same destination and uses that marker to remove incomplete work before starting a new snapshot. Run the backup with the same worker account, destination path and temporary filesystem. A linked work directory stops cleanup. Investigate it before retrying. Only completed `.tar.age` files are restorable.
 
 ### Restore into an isolated instance
 
@@ -137,11 +143,13 @@ Never use `docker compose down --volumes` as a repair step on an instance you wa
 
 ## Container images and releases
 
-Publication runs **only when a version tag is pushed**, for example `v0.1.0`. The tag must match `frontend/package.json` and point to the tested commit. The CI runs all checks on that tag; the publication job depends on every check succeeding. Pushes to `master`, pull requests and manual branch runs never publish. After success, the job builds the `runtime` target for Linux AMD64 and ARM64, pushes it to both GHCR and Docker Hub, and only then creates the GitHub release for the existing tag.
+Publication runs **only when a version tag is pushed**, for example `v0.2.0`. The tag must match `frontend/package.json` and point to the tested commit. The CI runs all checks on that tag; the publication job depends on every check succeeding. Pushes to `master`, pull requests and manual branch runs never publish. After success, the job builds the `runtime` target for Linux AMD64 and ARM64 and pushes it to both GHCR and Docker Hub before publishing the GitHub release.
 
-From the repository root, run `npm --prefix frontend version <version> --no-git-tag-version` to update the manifest, lockfile, and Compose image together. If you edit the manifest and lockfile directly, run `python3 scripts/release-metadata.py --sync-compose` to update the image reference. Commit those files and push the matching `v<version>` tag. Release preflight rejects a mismatched Compose pin. Lightweight and annotated tags are supported. An already published version is skipped rather than overwritten; a conflicting existing tag or draft fails preflight. Registry failures prevent GitHub release creation. Re-running a failed publication can retry the same tested version.
+When changing the version, run `npm --prefix frontend version <version> --no-git-tag-version` from the repository root to update the manifest, lockfile, and Compose image together. If you edit the manifests directly, run `python3 scripts/release-metadata.py --sync-compose` to update the image reference. Commit those files and push the matching `v<version>` tag. Release preflight rejects a mismatched Compose pin, a conflicting tag, or an existing draft. Lightweight and annotated tags are supported.
 
-Images are named `ghcr.io/kinouzero/canabicultarr` and `<Docker Hub account>/canabicultarr`. Both receive the exact version and `sha-<12-character commit>` tags. Version `0.1.0` is a regular release and also receives `latest`. The release notes contain the exact pull commands.
+To republish the current version, set the repository Actions variable `REPUBLISH_RELEASE_SHA` to the full commit SHA approved for republication, then push the version tag pointing to that commit. The publication job requires that exact approval to replace an existing release. It updates both registry tags and replaces the five GitHub installers and checksums after CI passes. Clear the variable after confirming the replacement. An immutable release cannot be republished. Re-running a failed publication can retry the same tested version while the approval remains in place.
+
+Images are named `ghcr.io/kinouzero/canabicultarr` and `<Docker Hub account>/canabicultarr`. Both receive the exact version and `sha-<12-character commit>` tags. Stable releases also receive `latest`. The release notes contain the exact pull commands.
 
 Repository Actions configuration:
 

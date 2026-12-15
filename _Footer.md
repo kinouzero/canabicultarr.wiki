@@ -1,1 +1,1 @@
-Documentation is maintained in the [GitHub Wiki](https://github.com/kinouzero/canabicultarr/wiki), included in the application as the `docs/` Git submodule. [Project](https://github.com/kinouzero/canabicultarr).
+[Handbook home](https://github.com/kinouzero/canabicultarr/wiki/Home) · [Your first plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started) · [Troubleshooting](https://github.com/kinouzero/canabicultarr/wiki/Home#troubleshooting) · [Project on GitHub](https://github.com/kinouzero/canabicultarr)
